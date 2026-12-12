@@ -75,10 +75,12 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // Auto-init audio on MIDI detect
+  // Auto-init audio on MIDI detect — but never let a stalled audio unlock
+  // block MIDI device discovery
   const handleMidiInit = useCallback(async () => {
-    if (!audio.loaded) await audio.init();
+    const audioP = audio.loaded ? null : audio.init();
     await midi.init();
+    if (audioP) await audioP;
   }, [audio, midi.init]);
 
   // Animate playhead
@@ -257,6 +259,7 @@ export function App() {
         midiDeviceName={midi.deviceName}
         midiDevices={midi.devices}
         midiError={midi.error}
+        midiMode={midi.mode}
         onMidiInit={handleMidiInit}
         onMidiConnect={midi.connect}
         onMidiDisconnect={midi.disconnect}

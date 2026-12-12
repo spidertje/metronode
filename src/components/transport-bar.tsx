@@ -1,6 +1,7 @@
 import { useState, useRef, useCallback } from "preact/hooks";
 import type { LearningState } from "../engine/types";
 import type { MidiDevice } from "../engine/midi-input";
+import type { MidiSourceMode } from "../hooks/use-midi-input";
 
 interface Props {
   currentBpm: number;
@@ -14,6 +15,7 @@ interface Props {
   midiDeviceName: string;
   midiDevices: MidiDevice[];
   midiError: string | null;
+  midiMode?: MidiSourceMode | null;
   onMidiInit: () => void;
   onMidiConnect: (id: string) => void;
   onMidiDisconnect: () => void;
@@ -34,6 +36,7 @@ export function TransportBar({
   midiDeviceName,
   midiDevices,
   midiError,
+  midiMode,
   onMidiInit,
   onMidiConnect,
   onMidiDisconnect,
@@ -118,6 +121,12 @@ export function TransportBar({
                   {d.name}
                 </button>
               ))
+            )}
+            {midiMode === "bridge" && (
+              <div class="px-3 py-2 text-[10px] text-[#666] border-t border-[#333]">
+                via local MIDI bridge (ws://127.0.0.1:8765) — start with{" "}
+                <code>python3 bridge/bridge.py</code>
+              </div>
             )}
           </div>
         )}

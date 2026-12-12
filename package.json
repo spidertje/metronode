@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "bridge": "python3 bridge/bridge.py",
+    "bridge:fake": "python3 bridge/bridge.py --fake"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.2.1",

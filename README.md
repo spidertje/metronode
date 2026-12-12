@@ -11,6 +11,8 @@ Interactive web-based drum tutor. Upload any MIDI file, listen to the drum part,
 - **Practice mode** — play along at any tempo with real-time hit grading (correct / early / late / miss)
 - **Auto-learn curriculum** — progressive system that breaks songs into segments and gradually increases BPM
 - **MIDI input** — plug in any MIDI drum pad or electronic kit for real instrument practice
+- **Firefox & Safari support** — a local MIDI bridge (`bridge/bridge.py`) feeds the kit to
+  browsers without the Web MIDI API over a localhost WebSocket
 - **Adjustable BPM** — slow down difficult parts and work your way up to full speed
 - **Metronome** — built-in click track with configurable time signatures
 - **Drum notation** — color-coded note lanes with General MIDI drum mapping
@@ -33,6 +35,29 @@ npm run dev
 ```
 
 Open `http://localhost:5173/drumtutor/` in your browser.
+
+## Firefox / Safari (MIDI bridge)
+
+Firefox and Safari do not implement the Web MIDI API, so they cannot see USB
+MIDI devices directly. DrumTutor auto-detects this and connects to a tiny
+local bridge instead:
+
+```bash
+pip install -r bridge/requirements.txt   # python 3.8–3.12 (rtmidi has wheels up to 3.12)
+python3 bridge/bridge.py                 # or: npm run bridge
+```
+
+The bridge enumerates system MIDI inputs (CoreMIDI on macOS, ALSA on Linux,
+WinMM on Windows) and streams them to the page over `ws://127.0.0.1:8765`.
+The app picks the bridge automatically when Web MIDI is missing, if Web MIDI
+is denied, or when you open the page with `?midi=bridge`. Chrome/Edge keep
+using Web MIDI as before — the bridge is optional.
+
+Test without hardware:
+
+```bash
+python3 bridge/bridge.py --fake   # synthesizes a "Fake TD-1K" input port
+```
 
 ## Build
 
