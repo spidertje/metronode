@@ -23,7 +23,11 @@ Run it locally with zero setup — see Quick start below.
    MIDI kit and go. Chrome/Edge use Web MIDI directly; **Firefox/Safari work
    through the bundled bridge automatically.**
 
-Requires Python 3.10+ (the launcher installs two small packages on first run).
+Requires Python 3.10+. On first run the launcher sorts out the two bridge
+packages automatically: it uses **uv** if installed, your **system packages**
+if already present (e.g. `sudo pacman -S python-websockets python-rtmidi` on
+Arch/CachyOS — system `pip` is blocked there by design), or otherwise creates
+its own virtualenv (`.venv-bridge`) and installs into that.
 
 ## Screenshots
 

@@ -26,3 +26,6 @@ dist-ssr
 
 # Local MIDI songs
 midi-songs/
+
+# local bridge venv created by start.sh
+.venv-bridge/
