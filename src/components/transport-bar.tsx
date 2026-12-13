@@ -83,7 +83,7 @@ export function TransportBar({
 
   return (
     <div class="flex items-center gap-3 px-4 py-2 bg-[#141414] border-b border-[#2a2a2a] text-sm">
-      <span class="text-[#f59e0b] font-bold">drumtutor</span>
+      <span class="text-[#f59e0b] font-bold">metronode</span>
 
       {/* MIDI selector */}
       <div class="relative">

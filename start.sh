@@ -1,5 +1,5 @@
 #!/bin/bash
-# DrumTutor — double-click launcher (macOS) / ./start.sh on any unix.
+# Metronode — double-click launcher (macOS) / ./start.sh on any unix.
 # Starts the local MIDI bridge + app server and opens your browser.
 # Requires: python3 (3.10+). One-time pip install of two small packages.
 
@@ -43,5 +43,5 @@ fi
   "$PY" -m pip install --user python-rtmidi || echo "WARNING: python-rtmidi unavailable for this Python; Firefox/Safari MIDI may not work (Chrome/Edge still will)."
 }
 
-echo "Starting DrumTutor... close this window (or Ctrl-C) to stop."
+echo "Starting Metronode... close this window (or Ctrl-C) to stop."
 exec "$PY" bridge/bridge.py --serve --open

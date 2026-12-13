@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""DrumTutor all-in-one local server.
+"""Metronode all-in-one local server.
 
 Serves two things:
 
@@ -9,7 +9,7 @@ Serves two things:
    when Web MIDI is unavailable.
 
 2. --serve mode — serves the pre-built web app from dist/ over
-   http://127.0.0.1:8787/drumtutor/ and proxies MIDI file search/download
+   http://127.0.0.1:8787/metronode/ and proxies MIDI file search/download
    from BitMidi (https://bitmidi.com, 100k+ free MIDI files) via
    /api/search and /api/download, so the in-app search works without
    cross-origin restrictions.
@@ -25,7 +25,7 @@ with --serve, in which case Chrome/Edge still work via Web MIDI but Firefox
 will not see MIDI devices).
 
 Protocol (server -> client):
-    {"type":"hello","api":"drumtutor-bridge/1","fake":false}
+    {"type":"hello","api":"metronode-bridge/1","fake":false}
     {"type":"ports","ports":[{"id":"0","name":"TD-1K ..."}, ...]}   (on change)
     {"type":"message","port":"0","data":[144,38,95]}                (raw bytes)
 Client -> server:
@@ -50,9 +50,9 @@ import urllib.parse
 import urllib.request
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
-API = "drumtutor-bridge/1"
+API = "metronode-bridge/1"
 BITMIDI = "https://bitmidi.com"
-UA = "DrumTutorBridge/1.0 (local MIDI practice app)"
+UA = "MetronodeBridge/1.0 (local MIDI practice app)"
 MAX_MIDI_BYTES = 5 * 1024 * 1024
 
 
@@ -113,7 +113,7 @@ def open_real_input():
     for api in ordered:
         name = rtmidi.get_api_display_name(api)
         try:
-            midiin = rtmidi.MidiIn(api, name="drumtutor-bridge")
+            midiin = rtmidi.MidiIn(api, name="metronode-bridge")
         except Exception as e:
             last_err = e
             log(f"backend {name}: unavailable ({e})")
@@ -247,15 +247,15 @@ def make_handler(dist_dir, public_dir, get_status, verbose=False):
                 return self._send(200, json.dumps(get_status()).encode(),
                                   "application/json")
 
-            # --- static: app under /drumtutor/, everything else redirects
+            # --- static: app under /metronode/, everything else redirects
             if path in ("/", ""):
                 self.send_response(302)
-                self.send_header("Location", "/drumtutor/")
+                self.send_header("Location", "/metronode/")
                 self.end_headers()
                 return
 
-            if path.startswith("/drumtutor"):
-                rel = path[len("/drumtutor"):].strip("/") or "index.html"
+            if path.startswith("/metronode"):
+                rel = path[len("/metronode"):].strip("/") or "index.html"
                 rel = rel.replace("..", "")
                 cand = os.path.join(dist_dir, rel)
                 if not os.path.isfile(cand):
@@ -280,7 +280,7 @@ def make_handler(dist_dir, public_dir, get_status, verbose=False):
 # --------------------------------------------------------------------------
 
 def main():
-    ap = argparse.ArgumentParser(description="DrumTutor MIDI bridge + server")
+    ap = argparse.ArgumentParser(description="Metronode MIDI bridge + server")
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8765, help="WebSocket MIDI port")
     ap.add_argument("--fake", action="store_true", help="synthesize MIDI input")
@@ -311,7 +311,7 @@ def main():
     clients = set()
     last_ports_json = None
 
-    log(f"DrumTutor bridge on ws://{args.host}:{args.port} "
+    log(f"Metronode bridge on ws://{args.host}:{args.port} "
         f"({'FAKE mode' if args.fake else (midiin.get_current_api() if midiin else 'no MIDI')})")
 
     async def handler(ws):
@@ -391,8 +391,8 @@ def main():
             (args.host, args.http_port),
             make_handler(dist_dir, public_dir, lambda: status, args.verbose))
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
-        url = f"http://{args.host}:{args.http_port}/drumtutor/"
-        log(f"DrumTutor app on {url}")
+        url = f"http://{args.host}:{args.http_port}/metronode/"
+        log(f"Metronode app on {url}")
         if args.open:
             try:
                 import webbrowser

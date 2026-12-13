@@ -122,7 +122,7 @@ export function getCombinedSegment(
 
 /** Get storage key for curriculum progress */
 export function curriculumStorageKey(trackName: string): string {
-  return `drumtutor:curriculum:${trackName}`;
+  return `metronode:curriculum:${trackName}`;
 }
 
 /** Save passed step indices to localStorage */

@@ -64,7 +64,7 @@ export function useLearningSession(engine: AudioEngine | null) {
   // Hit timing calibration (ms) — compensates for consistent input latency
   // and monitoring-offset bias when grading hits.
   const [calMs, setCalMs] = useState(() => {
-    const v = parseInt(localStorage.getItem("drumtutor:calMs") ?? "0", 10);
+    const v = parseInt(localStorage.getItem("metronode:calMs") ?? "0", 10);
     return Number.isFinite(v) ? Math.max(-200, Math.min(200, v)) : 0;
   });
   const calMsRef = useRef(calMs);
@@ -72,7 +72,7 @@ export function useLearningSession(engine: AudioEngine | null) {
   const adjustCalMs = useCallback((delta: number) => {
     setCalMs((v) => {
       const next = Math.max(-200, Math.min(200, v + delta));
-      localStorage.setItem("drumtutor:calMs", String(next));
+      localStorage.setItem("metronode:calMs", String(next));
       return next;
     });
   }, []);
@@ -145,7 +145,7 @@ export function useLearningSession(engine: AudioEngine | null) {
 
   /** Load a parsed MIDI file, restoring saved target BPM if available */
   const load = useCallback((track: DrumTrack) => {
-    const saved = localStorage.getItem(`drumtutor:bpm:${track.name}`);
+    const saved = localStorage.getItem(`metronode:bpm:${track.name}`);
     const savedBpm = saved ? parseInt(saved, 10) : null;
 
     setSession((s) => {
@@ -571,7 +571,7 @@ export function useLearningSession(engine: AudioEngine | null) {
 
     const trackName = sessionRef.current.track?.name;
     if (trackName) {
-      localStorage.setItem(`drumtutor:bpm:${trackName}`, String(clamped));
+      localStorage.setItem(`metronode:bpm:${trackName}`, String(clamped));
     }
 
     const wasListening = sessionRef.current.state === "LISTENING";

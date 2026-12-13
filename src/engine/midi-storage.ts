@@ -3,7 +3,7 @@
  * Stores raw ArrayBuffer + filename, capped at 20 entries.
  */
 
-const DB_NAME = "drumtutor";
+const DB_NAME = "metronode";
 const STORE_NAME = "recent-midis";
 const MAX_ENTRIES = 20;
 
