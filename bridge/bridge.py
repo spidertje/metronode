@@ -144,21 +144,32 @@ def port_list(midiin):
     ]
 
 
-def sync_open_port(midiin):
+def sync_open_port(midiin, port_state):
     """rtmidi only streams from an OPEN port. Real backends start closed, and
-    close again when a device is unplugged, so re-open the first available
-    input port whenever the instance is closed."""
+    close again when a device is unplugged, so keep the wanted port open:
+    the user-selected index (from a {"type":"connect"} message) when valid,
+    otherwise the first available input."""
     try:
-        if midiin.is_port_open():
-            return
         names = midiin.get_ports()
-        if not names:
+        prefer = port_state.get("prefer")
+        want = prefer if (prefer is not None and prefer < len(names)) \
+            else (0 if names else None)
+        if want is None:
+            try:
+                if midiin.is_port_open():
+                    midiin.close_port()
+            except Exception:
+                pass
+            port_state["idx"] = None
+            return
+        if port_state.get("idx") == want and midiin.is_port_open():
             return
         try:
-            midiin.open_port(0)
-            log(f"opened MIDI input port: {names[0]}")
+            midiin.open_port(want)
+            port_state["idx"] = want
+            log(f"opened MIDI input port {want}: {names[want]}")
         except Exception as e:
-            log(f"could not open MIDI input port: {e}")
+            log(f"could not open MIDI input port {want}: {e}")
     except Exception as e:
         log(f"MIDI port check failed: {e}")
 
@@ -336,12 +347,13 @@ def main():
         return None
 
     midiin = None
+    port_state = {"idx": None, "prefer": None}
     if args.fake:
         midiin = FakeInput()
     else:
         try:
             midiin = open_real_input()
-            sync_open_port(midiin)
+            sync_open_port(midiin, port_state)
         except Exception as e:
             if args.serve:
                 log(f"WARNING: MIDI unavailable ({e}).")
@@ -371,6 +383,18 @@ def main():
                 if msg.get("type") == "rescan":
                     await ws.send(json.dumps(
                         {"type": "ports", "ports": port_list(midiin)}))
+                elif msg.get("type") == "connect":
+                    # Client picked a specific input port (e.g. the drum kit
+                    # next to an audio interface's MIDI port).
+                    try:
+                        idx = int(msg.get("port"))
+                    except (TypeError, ValueError):
+                        continue
+                    if midiin is not None and 0 <= idx < len(midiin.get_ports()):
+                        port_state["prefer"] = idx
+                        sync_open_port(midiin, port_state)
+                    await ws.send(json.dumps(
+                        {"type": "ports", "ports": port_list(midiin)}))
         except websockets.ConnectionClosed:
             pass
         finally:
@@ -387,7 +411,7 @@ def main():
             if now - last_port_check > 1.0:
                 last_port_check = now
                 if not args.fake:
-                    sync_open_port(midiin)
+                    sync_open_port(midiin, port_state)
                 pj = json.dumps(
                     {"type": "ports", "ports": port_list(midiin)})
                 if pj != last_ports_json:
@@ -406,9 +430,11 @@ def main():
             if isinstance(data, (str, bytes)):
                 data = [data]
             if clients:
+                active_port = str(port_state["idx"]
+                                  if port_state["idx"] is not None else 0)
                 for m in data:
                     payload = json.dumps(
-                        {"type": "message", "port": "0",
+                        {"type": "message", "port": active_port,
                          "data": [b & 0xFF for b in m]})
                     for c in list(clients):
                         try:
@@ -431,9 +457,10 @@ def main():
             "midi": midiin is not None,
             "fake": bool(args.fake),
         }
+        get_status = lambda: {**status, "ports": port_list(midiin)}
         httpd = ThreadingHTTPServer(
             (args.host, args.http_port),
-            make_handler(dist_dir, public_dir, lambda: status, args.verbose))
+            make_handler(dist_dir, public_dir, get_status, args.verbose))
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         url = f"http://{args.host}:{args.http_port}/metronode/"
         log(f"Metronode app on {url}")

@@ -141,6 +141,13 @@ export class BridgeInput {
     if (!this.ports.some((p) => p.id === portId)) return false;
     this.activePortId = portId;
     this.callback = callback;
+    // Tell the bridge which input to open — matters when the kit is not
+    // the first MIDI input on the machine (audio interfaces, webcams...).
+    try {
+      this.ws?.send(JSON.stringify({ type: "connect", port: portId }));
+    } catch {
+      /* not open yet; the port stays at the bridge default */
+    }
     return true;
   }
 
