@@ -1,4 +1,4 @@
-import type { LearningState, AutoLearnState } from "../engine/types";
+import type { LearningState, AutoLearnState, DynamicsSummary } from "../engine/types";
 
 type Mode = "listen" | "practice";
 
@@ -6,6 +6,7 @@ interface Props {
   state: LearningState;
   statusMessage: string;
   accuracy: number | null;
+  dynamics: DynamicsSummary | null;
   streak: number;
   listenPaused?: boolean;
   autoLearn: AutoLearnState | null;
@@ -50,6 +51,7 @@ export function PracticeHud({
   state,
   statusMessage,
   accuracy,
+  dynamics,
   streak,
   listenPaused,
   autoLearn,
@@ -168,6 +170,27 @@ export function PracticeHud({
               }`}
             >
               {Math.round(accuracy * 100)}%
+            </span>
+          </div>
+        )}
+        {!isAutoMode && dynamics && state !== "LISTENING" && (
+          <div
+            class="flex items-center gap-1 text-sm"
+            title={`Average velocity difference vs. the song: ${Math.round(dynamics.avgSignedDelta)} (louder + / softer −), ±${Math.round(dynamics.avgAbsDelta)} average. ${dynamics.tooLoud} hit(s) too loud, ${dynamics.tooSoft} too soft.`}
+          >
+            <span class="text-[#888]">Dyn:</span>
+            <span
+              class={`font-bold ${
+                Math.abs(dynamics.avgSignedDelta) > 20
+                  ? "text-[#eab308]"
+                  : "text-[#22c55e]"
+              }`}
+            >
+              {dynamics.avgSignedDelta > 20
+                ? "too loud"
+                : dynamics.avgSignedDelta < -20
+                  ? "too soft"
+                  : "ok"}
             </span>
           </div>
         )}

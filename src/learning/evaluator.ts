@@ -2,7 +2,7 @@
  * Performance evaluator — matches hits to expected notes, scores accuracy.
  */
 
-import type { MidiNote, HitResult, HitQuality, SegmentResult } from "../engine/types";
+import type { MidiNote, HitResult, HitQuality, SegmentResult, DynamicsSummary } from "../engine/types";
 import { areNotesEquivalent } from "../utils/gm-drum-map";
 
 /** Timing windows as fraction of a beat duration */
@@ -92,6 +92,7 @@ export function evaluateSegment(
         quality,
         offset: bestOffset,
         playedNote: recordedHits[bestIdx].note,
+        velocityDelta: recordedHits[bestIdx].velocity - expected.velocity,
       });
     } else {
       results.push({
@@ -109,9 +110,27 @@ export function evaluateSegment(
   );
   const accuracy = results.length > 0 ? totalWeight / results.length : 0;
 
+  // Dynamics summary over matched hits
+  const deltas = results
+    .map((r) => r.velocityDelta)
+    .filter((d): d is number => d !== undefined);
+  const dynamics: DynamicsSummary | null =
+    deltas.length > 0
+      ? {
+          avgSignedDelta:
+            deltas.reduce((s, d) => s + d, 0) / deltas.length,
+          avgAbsDelta:
+            deltas.reduce((s, d) => s + Math.abs(d), 0) / deltas.length,
+          tooLoud: deltas.filter((d) => d > 25).length,
+          tooSoft: deltas.filter((d) => d < -25).length,
+          matchedCount: deltas.length,
+        }
+      : null;
+
   return {
     hits: results,
     accuracy,
     passed: accuracy >= PASS_THRESHOLD,
+    dynamics,
   };
 }

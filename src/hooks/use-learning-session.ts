@@ -61,6 +61,22 @@ export function useLearningSession(engine: AudioEngine | null) {
   const metronomeOnRef = useRef(true);
   metronomeOnRef.current = metronomeOn;
 
+  // Hit timing calibration (ms) — compensates for consistent input latency
+  // and monitoring-offset bias when grading hits.
+  const [calMs, setCalMs] = useState(() => {
+    const v = parseInt(localStorage.getItem("drumtutor:calMs") ?? "0", 10);
+    return Number.isFinite(v) ? Math.max(-200, Math.min(200, v)) : 0;
+  });
+  const calMsRef = useRef(calMs);
+  calMsRef.current = calMs;
+  const adjustCalMs = useCallback((delta: number) => {
+    setCalMs((v) => {
+      const next = Math.max(-200, Math.min(200, v + delta));
+      localStorage.setItem("drumtutor:calMs", String(next));
+      return next;
+    });
+  }, []);
+
   const toggleMetronome = useCallback(() => {
     const newValue = !metronomeOnRef.current;
     metronomeOnRef.current = newValue;
@@ -446,7 +462,10 @@ export function useLearningSession(engine: AudioEngine | null) {
       const s = sessionRef.current;
       if (s.state !== "PLAYING") return;
 
-      const elapsed = engine.ctx.currentTime - playStartTimeRef.current;
+      const elapsed =
+        engine.ctx.currentTime -
+        playStartTimeRef.current +
+        calMsRef.current / 1000;
       recordedHitsRef.current.push({ note, velocity, time: elapsed });
 
       const seg = s.activeSegment ?? s.segments[s.currentSegmentIndex];
@@ -1039,6 +1058,8 @@ export function useLearningSession(engine: AudioEngine | null) {
     segmentListening,
     metronomeOn,
     toggleMetronome,
+    calMs,
+    adjustCalMs,
     load,
     start,
     listen,

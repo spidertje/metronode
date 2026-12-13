@@ -263,6 +263,8 @@ export function App() {
         onMidiInit={handleMidiInit}
         onMidiConnect={midi.connect}
         onMidiDisconnect={midi.disconnect}
+        calMs={learning.calMs}
+        onAdjustCal={learning.adjustCalMs}
         onToggleMetronome={learning.toggleMetronome}
         onSetTargetBpm={learning.setTargetBpm}
         onReset={learning.stop}
@@ -459,6 +461,7 @@ export function App() {
         state={learning.session.state}
         statusMessage={learning.session.statusMessage}
         accuracy={learning.session.lastResult?.accuracy ?? null}
+        dynamics={learning.session.lastResult?.dynamics ?? null}
         streak={learning.session.streak}
         listenPaused={learning.listenPaused}
         autoLearn={learning.session.autoLearn}

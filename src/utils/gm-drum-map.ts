@@ -69,6 +69,13 @@ export function areNotesEquivalent(a: number, b: number): boolean {
     [42, 46], // Closed/Open HH (allow substitution)
     [42, 23], // Closed/Half-open HH
     [46, 23], // Open/Half-open HH
+    // Roland TD-1/TD-1K cymbal edge & rim zones
+    [42, 22], // HH bow closed / HH edge closed
+    [46, 26], // HH bow open / HH edge open
+    [49, 55], // Crash bow / crash edge
+    [57, 52], // Crash 2 bow / crash 2 edge
+    [51, 53], // Ride bow / ride bell
+    [48, 50], // Tom head / tom rim
   ];
   return pairs.some(
     ([x, y]) => (a === x && b === y) || (a === y && b === x)

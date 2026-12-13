@@ -19,6 +19,11 @@ const MAX_VOICES = 32;
 const NOTE_REMAP: Record<number, number> = {
   35: 36, // Acoustic Bass Drum → Bass Drum 1
   40: 37, // Electric Snare (rimshot on Alesis Nitro) → Side Stick
+  // Roland TD-1/TD-1K edge zones → nearest loaded sample
+  22: 42, // HH edge closed → closed HH
+  26: 46, // HH edge open → open HH
+  55: 49, // Crash 1 edge → crash
+  52: 57, // Crash 2 edge → crash 2
 };
 
 /** Resolve a note to one that has a loaded sample */

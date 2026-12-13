@@ -19,6 +19,9 @@ interface Props {
   onMidiInit: () => void;
   onMidiConnect: (id: string) => void;
   onMidiDisconnect: () => void;
+  // Calibration
+  calMs: number;
+  onAdjustCal: (delta: number) => void;
   // Controls
   onToggleMetronome: () => void;
   onSetTargetBpm: (bpm: number) => void;
@@ -40,6 +43,8 @@ export function TransportBar({
   onMidiInit,
   onMidiConnect,
   onMidiDisconnect,
+  calMs,
+  onAdjustCal,
   onToggleMetronome,
   onSetTargetBpm,
   onReset,
@@ -47,6 +52,7 @@ export function TransportBar({
   const showReset = state !== "IDLE" && state !== "SONG_LOADED";
   const [editingBpm, setEditingBpm] = useState(false);
   const [midiOpen, setMidiOpen] = useState(false);
+  const [calOpen, setCalOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const commitBpm = useCallback(() => {
@@ -179,6 +185,52 @@ export function TransportBar({
       >
         Click
       </button>
+
+      {/* Hit timing calibration */}
+      <div class="relative">
+        <button
+          class={`px-2 py-0.5 rounded text-xs ${
+            calMs === 0
+              ? "bg-[#2a2a2a] text-[#888] hover:bg-[#333]"
+              : "bg-[#1a2e1a] text-[#22c55e] hover:bg-[#1a3a1a]"
+          }`}
+          onClick={() => setCalOpen((v) => !v)}
+          title="Hit timing calibration — if every hit reads early/late, nudge it here"
+        >
+          CAL {calMs > 0 ? "+" : ""}{calMs}ms
+        </button>
+        {calOpen && (
+          <div class="absolute top-full right-0 mt-1 bg-[#1a1a1a] border border-[#333] rounded shadow-lg z-20 w-[230px] px-3 py-2 text-xs text-[#888]">
+            <p class="mb-2">
+              Shifts when your hits are graded. If hits consistently read
+              <span class="text-[#ef4444]"> late</span>, try negative values;
+              <span class="text-[#eab308]"> early</span>, positive. Start ±10–30 ms.
+            </p>
+            <div class="flex gap-1">
+              <button
+                class="px-2 py-1 bg-[#2a2a2a] text-[#e0e0e0] rounded hover:bg-[#333]"
+                onClick={() => onAdjustCal(-5)}
+              >
+                −5ms
+              </button>
+              <button
+                class="px-2 py-1 bg-[#2a2a2a] text-[#e0e0e0] rounded hover:bg-[#333]"
+                onClick={() => onAdjustCal(5)}
+              >
+                +5ms
+              </button>
+              {calMs !== 0 && (
+                <button
+                  class="px-2 py-1 bg-[#2a2a2a] text-[#888] rounded hover:bg-[#333]"
+                  onClick={() => onAdjustCal(-calMs)}
+                >
+                  reset
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
 
       {showReset && (
         <button

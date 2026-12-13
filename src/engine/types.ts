@@ -39,6 +39,21 @@ export interface HitResult {
   offset: number;
   /** The actual note played (undefined for misses) */
   playedNote?: number;
+  /** Velocity played minus expected velocity (undefined for misses) */
+  velocityDelta?: number;
+}
+
+/** Dynamics summary across the matched hits of one attempt */
+export interface DynamicsSummary {
+  /** Mean signed velocity delta over matched hits (-127..127) */
+  avgSignedDelta: number;
+  /** Mean absolute velocity delta (0..127) */
+  avgAbsDelta: number;
+  /** Matched hits played notably louder than expected (delta > 25) */
+  tooLoud: number;
+  /** Matched hits played notably softer than expected (delta < -25) */
+  tooSoft: number;
+  matchedCount: number;
 }
 
 /** Evaluation result for a segment attempt */
@@ -46,6 +61,7 @@ export interface SegmentResult {
   hits: HitResult[];
   accuracy: number;
   passed: boolean;
+  dynamics: DynamicsSummary | null;
 }
 
 /** Learning state machine states */
