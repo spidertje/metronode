@@ -69,13 +69,17 @@ def log(*a):
 # --------------------------------------------------------------------------
 
 class FakeInput:
-    """Synthetic MIDI source: a fake TD-1K playing a basic groove."""
+    """Synthetic MIDI source: a fake TD-1K playing a basic groove.
+    Mirrors the real python-rtmidi MidiIn API: get_ports() -> names,
+    get_message() -> (msg_list_of_bytes, delta_seconds) or None, one
+    message per call."""
 
     def __init__(self):
         self._ports = ["Fake TD-1K (bridge --fake)"]
         self._pattern = [36, 42, 42, 38, 42, 36, 42, 42]  # 8th-note groove
         self._i = 0
         self._next = time.monotonic()
+        self._queue = []  # pending messages, delivered one per get_message()
 
     def get_ports(self):
         return list(self._ports)
@@ -83,16 +87,18 @@ class FakeInput:
     def get_current_api(self):
         return "fake"
 
-    def poll(self):
-        """Non-blocking: returns an event only when the next hit is due."""
-        now = time.monotonic()
-        if now < self._next:
-            return None
-        self._next += 0.125
-        note = self._pattern[self._i % len(self._pattern)]
-        self._i += 1
-        vel = 70 + (self._i * 37) % 57
-        return (0.0, [[0x90, note, vel], [0x80, note, 0]])
+    def get_message(self):
+        """Non-blocking: returns one message when the queue has one."""
+        if not self._queue:
+            now = time.monotonic()
+            if now < self._next:
+                return None
+            self._next += 0.125
+            note = self._pattern[self._i % len(self._pattern)]
+            self._i += 1
+            vel = 70 + (self._i * 37) % 57
+            self._queue = [[0x90, note, vel], [0x80, note, 0]]
+        return (self._queue.pop(0), 0.0)
 
 
 def open_real_input():
@@ -152,8 +158,17 @@ def sync_open_port(midiin, port_state):
     try:
         names = midiin.get_ports()
         prefer = port_state.get("prefer")
+
+        def default_idx():
+            # ALSA/DUMMY builds often expose a "Midi Through" loopback first;
+            # skip it so a real kit becomes the default when one is present.
+            for i, n in enumerate(names):
+                if "midi through" not in str(n).lower():
+                    return i
+            return 0
+
         want = prefer if (prefer is not None and prefer < len(names)) \
-            else (0 if names else None)
+            else (default_idx() if names else None)
         if want is None:
             try:
                 if midiin.is_port_open():
@@ -405,6 +420,9 @@ def main():
         nonlocal last_ports_json
         if midiin is None:
             return
+        # python-rtmidi renamed MidiIn.poll() to get_message(); both return
+        # (message_bytes, delta_seconds) with ONE message per call.
+        recv = getattr(midiin, "get_message", None) or getattr(midiin, "poll")
         last_port_check = 0.0
         while True:
             now = time.monotonic()
@@ -422,25 +440,24 @@ def main():
                         except Exception:
                             clients.discard(c)
 
-            event = midiin.poll()
+            event = recv()
             if event is None:
                 await asyncio.sleep(0.002)
                 continue
-            delta, data = event
-            if isinstance(data, (str, bytes)):
-                data = [data]
-            if clients:
+            msg, _delta = event
+            if isinstance(msg, (str, bytes)):
+                msg = list(msg.encode() if isinstance(msg, str) else msg)
+            if clients and msg:
                 active_port = str(port_state["idx"]
                                   if port_state["idx"] is not None else 0)
-                for m in data:
-                    payload = json.dumps(
-                        {"type": "message", "port": active_port,
-                         "data": [b & 0xFF for b in m]})
-                    for c in list(clients):
-                        try:
-                            await c.send(payload)
-                        except Exception:
-                            clients.discard(c)
+                payload = json.dumps(
+                    {"type": "message", "port": active_port,
+                     "data": [b & 0xFF for b in msg]})
+                for c in list(clients):
+                    try:
+                        await c.send(payload)
+                    except Exception:
+                        clients.discard(c)
             await asyncio.sleep(0)  # always yield so the loop stays responsive
 
     if args.serve:
