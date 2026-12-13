@@ -56,6 +56,10 @@ UA = "MetronodeBridge/1.0 (local MIDI practice app)"
 MAX_MIDI_BYTES = 5 * 1024 * 1024
 
 
+# Only same-machine origins may read the local API or open the MIDI socket.
+LOCAL_ORIGIN = re.compile(r"^https?://(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$")
+
+
 def log(*a):
     print(*a, file=sys.stderr, flush=True)
 
@@ -140,6 +144,25 @@ def port_list(midiin):
     ]
 
 
+def sync_open_port(midiin):
+    """rtmidi only streams from an OPEN port. Real backends start closed, and
+    close again when a device is unplugged, so re-open the first available
+    input port whenever the instance is closed."""
+    try:
+        if midiin.is_port_open():
+            return
+        names = midiin.get_ports()
+        if not names:
+            return
+        try:
+            midiin.open_port(0)
+            log(f"opened MIDI input port: {names[0]}")
+        except Exception as e:
+            log(f"could not open MIDI input port: {e}")
+    except Exception as e:
+        log(f"MIDI port check failed: {e}")
+
+
 # --------------------------------------------------------------------------
 # BitMidi proxy (search + download)
 # --------------------------------------------------------------------------
@@ -200,10 +223,12 @@ def make_handler(dist_dir, public_dir, get_status, verbose=False):
                 log(f"[http] {self.address_string()} {format % args}")
 
         def _send(self, code, body, ctype, extra=None):
+            origin = self.headers.get("Origin")
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Access-Control-Allow-Origin", "*")
+            if origin and LOCAL_ORIGIN.match(origin):
+                self.send_header("Access-Control-Allow-Origin", origin)
             for k, v in (extra or {}).items():
                 self.send_header(k, v)
             self.end_headers()
@@ -256,17 +281,19 @@ def make_handler(dist_dir, public_dir, get_status, verbose=False):
 
             if path.startswith("/metronode"):
                 rel = path[len("/metronode"):].strip("/") or "index.html"
-                rel = rel.replace("..", "")
-                cand = os.path.join(dist_dir, rel)
-                if not os.path.isfile(cand):
-                    alt = os.path.join(public_dir, rel)
-                    if os.path.isfile(alt):
-                        cand = alt
-                if os.path.isfile(cand):
-                    ctype = self.guess_type(cand)
-                    if cand.endswith(".mid"):
+                served = None
+                for base in (dist_dir, public_dir):
+                    root = os.path.realpath(base)
+                    cand = os.path.realpath(os.path.join(root, rel))
+                    if (cand == root or cand.startswith(root + os.sep)) \
+                            and os.path.isfile(cand):
+                        served = cand
+                        break
+                if served:
+                    ctype = self.guess_type(served)
+                    if served.endswith(".mid"):
                         ctype = "audio/midi"
-                    with open(cand, "rb") as f:
+                    with open(served, "rb") as f:
                         return self._send(200, f.read(),
                                           ctype or "application/octet-stream")
 
@@ -294,12 +321,23 @@ def main():
 
     import websockets
 
+    def ws_guard(connection, request):
+        """Origin policy for the MIDI socket: browsers always send Origin —
+        those must be local. Non-browser clients (CLI tests) may omit it.
+        Without this any web page could open ws://127.0.0.1:<port> and watch
+        the user's live MIDI input."""
+        origin = request.headers.get("Origin")
+        if origin and not LOCAL_ORIGIN.match(origin):
+            return connection.respond(403, "forbidden\n")
+        return None
+
     midiin = None
     if args.fake:
         midiin = FakeInput()
     else:
         try:
             midiin = open_real_input()
+            sync_open_port(midiin)
         except Exception as e:
             if args.serve:
                 log(f"WARNING: MIDI unavailable ({e}).")
@@ -344,6 +382,8 @@ def main():
             now = time.monotonic()
             if now - last_port_check > 1.0:
                 last_port_check = now
+                if not args.fake:
+                    sync_open_port(midiin)
                 pj = json.dumps(
                     {"type": "ports", "ports": port_list(midiin)})
                 if pj != last_ports_json:
@@ -401,7 +441,8 @@ def main():
                 pass
 
     async def run_ws():
-        async with websockets.serve(handler, args.host, args.port, max_size=4096):
+        async with websockets.serve(handler, args.host, args.port,
+                                    max_size=4096, process_request=ws_guard):
             asyncio.ensure_future(broadcaster())
             await asyncio.Future()
 

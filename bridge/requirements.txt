@@ -1,2 +1,2 @@
 python-rtmidi>=1.5.8
-websockets>=12
+websockets>=14
