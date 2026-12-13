@@ -442,7 +442,7 @@ export function App() {
 
         {/* Windowed listen view — 2 rows of 4 measures */}
         {learning.session.state === "LISTENING" && track && listenRows && (
-          <div class="flex-1 flex flex-col p-2 min-h-0">
+          <div class={"flex flex-col p-2 min-h-0 " + (kitView ? "shrink-0" : "flex-1")}>
             <div class="flex items-center gap-3 px-2 pb-1 text-xs text-[#888]">
               <span>{formatTime(playheadTime ?? 0)}</span>
               <div class="flex-1 h-1.5 bg-[#2a2a2a] rounded relative cursor-pointer"

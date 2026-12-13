@@ -18,15 +18,15 @@ export interface PadGeom {
 }
 
 export const KIT_PADS: Record<PadId, PadGeom> = {
-  CR:  { x: 320, y: 135, r: 72, kind: "cymbal", label: "CRASH",     limb: "hand" },
-  RD:  { x: 625, y: 150, r: 82, kind: "cymbal", label: "RIDE",      limb: "hand" },
-  HH:  { x: 205, y: 305, r: 62, kind: "cymbal", label: "HI-HAT",    limb: "hand" },
-  T1:  { x: 412, y: 268, r: 56, kind: "drum",   label: "TOM 1",     limb: "hand" },
-  T2:  { x: 540, y: 252, r: 56, kind: "drum",   label: "TOM 2",     limb: "hand" },
-  T3:  { x: 655, y: 390, r: 70, kind: "drum",   label: "FLOOR TOM", limb: "hand" },
-  SNR: { x: 330, y: 430, r: 80, kind: "drum",   label: "SNARE",     limb: "hand" },
-  KIK: { x: 470, y: 575, r: 52, kind: "pedal",  label: "KICK",      limb: "foot" },
-  HHP: { x: 215, y: 555, r: 44, kind: "pedal",  label: "HH PEDAL",  limb: "foot" },
+  CR:  { x: 257, y: 135, r: 72, kind: "cymbal", label: "CRASH",     limb: "hand" },
+  RD:  { x: 745, y: 150, r: 82, kind: "cymbal", label: "RIDE",      limb: "hand" },
+  HH:  { x: 73,  y: 305, r: 62, kind: "cymbal", label: "HI-HAT",    limb: "hand" },
+  T1:  { x: 404, y: 268, r: 56, kind: "drum",   label: "TOM 1",     limb: "hand" },
+  T2:  { x: 609, y: 252, r: 56, kind: "drum",   label: "TOM 2",     limb: "hand" },
+  T3:  { x: 793, y: 390, r: 70, kind: "drum",   label: "FLOOR TOM", limb: "hand" },
+  SNR: { x: 273, y: 430, r: 80, kind: "drum",   label: "SNARE",     limb: "hand" },
+  KIK: { x: 497, y: 575, r: 52, kind: "pedal",  label: "KICK",      limb: "foot" },
+  HHP: { x: 89,  y: 555, r: 44, kind: "pedal",  label: "HH PEDAL",  limb: "foot" },
 };
 
 /**

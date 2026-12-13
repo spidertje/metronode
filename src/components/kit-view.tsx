@@ -50,7 +50,7 @@ export function KitView(p: KitViewProps) {
     if (!host) return;
 
     const svg = svgEl("svg", {
-      viewBox: "-20 -30 940 740",
+      viewBox: "-90 -15 1050 720",
       preserveAspectRatio: "xMidYMid meet",
     });
     svg.style.width = "100%";
