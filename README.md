@@ -16,6 +16,20 @@ Run it locally with zero setup — see Quick start below.
 
 Requires Python 3.10+ (the launcher installs two small packages on first run).
 
+## Screenshots
+
+Find a song from 100k+ MIDI files without leaving the app:
+
+![Search songs by name](docs/screenshots/0-search.png)
+
+Listen mode — the drum part as scrolling notation with a playhead:
+
+![Listen mode with drum notation](docs/screenshots/1-listen.png)
+
+Practice mode — plays a segment and grades your hits live (timing + dynamics):
+
+![Practice mode with live hit feedback](docs/screenshots/2-practice.png)
+
 ## Features
 
 - **Search & download** — built-in search across BitMidi's 100k+ free MIDI
