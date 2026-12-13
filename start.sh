@@ -5,19 +5,30 @@
 
 cd "$(dirname "$0")" || exit 1
 
-# find a python
-PY="$(command -v python3 || true)"
+# find a python — python-rtmidi (MIDI in) ships wheels up to 3.12, so
+# prefer 3.10–3.12 over a newer default python3
+PY=""
+for cand in python3.12 python3.11 python3.10; do
+  c="$(command -v "$cand" || true)"
+  if [ -n "$c" ] && "$c" -c 'import sys; sys.exit(0 if (3,10) <= sys.version_info <= (3,12) else 1)'; then
+    PY="$c"; break
+  fi
+done
 if [ -z "$PY" ]; then
-  echo "python3 not found. Install Python from https://python.org and double-click again."
+  c="$(command -v python3 || true)"
+  if [ -n "$c" ] && "$c" -c 'import sys; sys.exit(0 if sys.version_info >= (3,10) else 1)'; then
+    PY="$c"
+    echo "NOTE: no Python 3.10-3.12 found. The app works, but MIDI input in"
+    echo "      Firefox/Safari needs Python <=3.12. Best fix: install uv"
+    echo "      (https://docs.astral.sh/uv/) and run:"
+    echo "        uv run --python 3.12 bridge/bridge.py --serve --open"
+    echo
+  fi
+fi
+if [ -z "$PY" ]; then
+  echo "python3 (3.10+) not found. Install Python from https://python.org and double-click again."
   read -r -p "Press Return to close..."; exit 1
 fi
-
-# check version >= 3.10
-"$PY" -c 'import sys; sys.exit(0 if sys.version_info >= (3,10) else 1)' || {
-  echo "This launcher needs Python 3.10 or newer (found: $($PY --version))."
-  echo "Tip: install the newest python-rtmidi wheels with 'uv run --python 3.12 bridge/bridge.py --serve --open'."
-  read -r -p "Press Return to close..."; exit 1
-}
 
 # one-time dependency install (websockets required; rtmidi best-effort)
 "$PY" -c 'import websockets' 2>/dev/null || {
