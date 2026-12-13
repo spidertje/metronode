@@ -1,3 +1,5 @@
+<p align="center"><img src="public/favicon.svg" alt="Metronode logo" width="96" /></p>
+
 # Metronode
 
 Learn drums with real songs: search 100k+ MIDI files, listen to the drum part
