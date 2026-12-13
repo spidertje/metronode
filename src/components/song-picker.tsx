@@ -52,6 +52,8 @@ export function SongPicker({ onLoad }: Props) {
   const [loadPath, setLoadPath] = useState<string | null>(null);
   const [searchErr, setSearchErr] = useState<string | null>(null);
   const apiBaseRef = useRef<string | null | undefined>(undefined);
+  const searchSeqRef = useRef(0);
+  const searchAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     getRecentMidis().then(setRecents).catch(() => {});
@@ -124,6 +126,10 @@ export function SongPicker({ onLoad }: Props) {
 
   const doSearch = async (nextPage = 0) => {
     if (!query.trim()) return;
+    const seq = ++searchSeqRef.current;
+    searchAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    searchAbortRef.current = ctrl;
     setSearching(true);
     setSearchErr(null);
     try {
@@ -137,19 +143,22 @@ export function SongPicker({ onLoad }: Props) {
         );
       }
       const r = await fetch(
-        `${base}/api/search?q=${encodeURIComponent(query.trim())}&page=${nextPage}`
+        `${base}/api/search?q=${encodeURIComponent(query.trim())}&page=${nextPage}`,
+        { signal: ctrl.signal }
       );
       const data = await r.json();
+      if (seq !== searchSeqRef.current) return; // a newer search won
       if (!r.ok) throw new Error(data.error || `search failed (${r.status})`);
       setResults(data.results);
       setTotal(data.total);
       setPage(nextPage);
       if (data.results.length === 0) setSearchErr("No results — try other words.");
     } catch (err: any) {
+      if (err?.name === "AbortError" || seq !== searchSeqRef.current) return;
       setResults([]);
       setSearchErr(err.message);
     }
-    setSearching(false);
+    if (seq === searchSeqRef.current) setSearching(false);
   };
 
   const loadResult = async (res: SearchResult) => {

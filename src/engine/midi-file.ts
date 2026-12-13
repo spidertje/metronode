@@ -76,17 +76,3 @@ export function parseMidiFile(buffer: ArrayBuffer): DrumTrack {
     notes,
   };
 }
-
-/** Parse a MIDI file from a File object */
-export async function parseMidiFromFile(file: File): Promise<DrumTrack> {
-  const buffer = await file.arrayBuffer();
-  return parseMidiFile(buffer);
-}
-
-/** Parse a MIDI file from a URL */
-export async function parseMidiFromUrl(url: string): Promise<DrumTrack> {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`Failed to fetch: ${response.statusText}`);
-  const buffer = await response.arrayBuffer();
-  return parseMidiFile(buffer);
-}
