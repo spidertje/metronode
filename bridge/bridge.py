@@ -231,8 +231,12 @@ def make_handler(dist_dir, public_dir, get_status, verbose=False):
                 self.send_header("Access-Control-Allow-Origin", origin)
             for k, v in (extra or {}).items():
                 self.send_header(k, v)
-            self.end_headers()
-            self.wfile.write(body)
+            try:
+                self.end_headers()
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                # client vanished mid-response (tab closed, search aborted)
+                self.close_connection = True
 
         def do_GET(self):
             path = self.path.split("?", 1)[0].split("#", 1)[0]
