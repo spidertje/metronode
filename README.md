@@ -73,7 +73,9 @@ Practice mode — plays a segment and grades your hits live (timing + dynamics):
 - **Drum-track picker** *(new)* — MIDI files with several drum tracks ask which
   one you want instead of silently guessing
 - **Metronome** — built-in click track with configurable time signatures and
-  an 8th-note subdivision toggle
+  an 8th-note subdivision toggle *(new)*
+- **Auto-listen** *(new)* — the Listen playback starts by itself the moment a
+  song loads; no extra click
 - **Drum notation** — color-coded note lanes with General MIDI drum mapping
 - **Recent files** — quickly reload previously opened MIDI files from browser
   storage
