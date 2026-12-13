@@ -8,7 +8,8 @@ pnpm-debug.log*
 lerna-debug.log*
 
 node_modules
-dist
+# ship the pre-built app so users don't need Node; samples stay in public/
+dist/samples/
 dist-ssr
 *.local
 

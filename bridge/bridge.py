@@ -1,37 +1,68 @@
 #!/usr/bin/env python3
-"""DrumTutor MIDI bridge.
+"""DrumTutor all-in-one local server.
 
-Streams MIDI input from USB devices (e.g. a Roland TD-1K) to browsers that
-have no Web MIDI API (Firefox, Safari, ...) over a localhost WebSocket.
+Serves two things:
 
-Run next to the app:
-    python3 bridge/bridge.py            # needs python-rtmidi + websockets
-    python3 bridge/bridge.py --fake     # synthetic port, for testing without hardware
+1. MIDI bridge — streams MIDI input (CoreMIDI/ALSA/JACK/WinMM) to browsers
+   without the Web MIDI API (Firefox, Safari, ...) over a localhost
+   WebSocket on ws://127.0.0.1:8765. The web app connects automatically
+   when Web MIDI is unavailable.
 
-The web app connects automatically to ws://127.0.0.1:8765 when Web MIDI
-is unavailable.
+2. --serve mode — serves the pre-built web app from dist/ over
+   http://127.0.0.1:8787/drumtutor/ and proxies MIDI file search/download
+   from BitMidi (https://bitmidi.com, 100k+ free MIDI files) via
+   /api/search and /api/download, so the in-app search works without
+   cross-origin restrictions.
 
-Protocol (JSON messages, server -> client):
+Run:
+    python3 bridge/bridge.py                 # MIDI bridge only
+    python3 bridge/bridge.py --serve         # bridge + app server + search
+    python3 bridge/bridge.py --serve --open  # ...and open a browser
+    python3 bridge/bridge.py --fake          # synthetic MIDI input (no hw)
+
+Dependencies: websockets (required), python-rtmidi (MIDI backend; optional
+with --serve, in which case Chrome/Edge still work via Web MIDI but Firefox
+will not see MIDI devices).
+
+Protocol (server -> client):
     {"type":"hello","api":"drumtutor-bridge/1","fake":false}
-    {"type":"ports","ports":[{"id":"0","name":"TD-1K ..."}, ...]}   (sent on change)
-    {"type":"message","port":"0","data":[144,38,95]}                (raw MIDI bytes)
-
+    {"type":"ports","ports":[{"id":"0","name":"TD-1K ..."}, ...]}   (on change)
+    {"type":"message","port":"0","data":[144,38,95]}                (raw bytes)
 Client -> server:
-    {"type":"rescan"}   (re-enumerate ports immediately)
+    {"type":"rescan"}
+
+HTTP API (when --serve):
+    GET /api/search?q=<query>&page=<n>  -> {"results":[{"path","title"}],"total":N}
+    GET /api/download?path=<song-slug>  -> audio/midi bytes (max 5 MB)
+    GET /api/status                     -> bridge health
 """
 
 import argparse
 import asyncio
+import html as html_mod
 import json
+import os
+import re
 import sys
+import threading
 import time
+import urllib.parse
+import urllib.request
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 API = "drumtutor-bridge/1"
+BITMIDI = "https://bitmidi.com"
+UA = "DrumTutorBridge/1.0 (local MIDI practice app)"
+MAX_MIDI_BYTES = 5 * 1024 * 1024
 
 
 def log(*a):
     print(*a, file=sys.stderr, flush=True)
 
+
+# --------------------------------------------------------------------------
+# MIDI input (real or fake)
+# --------------------------------------------------------------------------
 
 class FakeInput:
     """Synthetic MIDI source: a fake TD-1K playing a basic groove."""
@@ -93,35 +124,195 @@ def open_real_input():
             pass
         return midiin
 
-    raise SystemExit(
-        "No usable MIDI backend on this system "
+    raise RuntimeError(
+        "No usable MIDI backend "
         f"(tried: {', '.join(rtmidi.get_api_display_name(a) for a in ordered)}). "
         f"Last error: {last_err}"
     )
 
 
 def port_list(midiin):
+    if midiin is None:
+        return []
     return [
         {"id": str(i), "name": name}
         for i, name in enumerate(midiin.get_ports())
     ]
 
 
-async def main():
-    ap = argparse.ArgumentParser(description="DrumTutor MIDI bridge")
+# --------------------------------------------------------------------------
+# BitMidi proxy (search + download)
+# --------------------------------------------------------------------------
+
+def http_get_text(url, timeout=15):
+    req = urllib.request.Request(url, headers={"User-Agent": UA})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read().decode("utf-8", errors="replace")
+
+
+def http_get_bytes(url, max_bytes=MAX_MIDI_BYTES, timeout=30):
+    req = urllib.request.Request(url, headers={"User-Agent": UA})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        data = r.read(max_bytes + 1)
+    if len(data) > max_bytes:
+        raise ValueError("file too large")
+    return data
+
+
+def bitmidi_search(q, page=0):
+    url = f"{BITMIDI}/search?q={urllib.parse.quote(q)}"
+    if page:
+        url += f"&page={int(page)}"
+    page_html = http_get_text(url)
+
+    seen = set()
+    results = []
+    for slug, title in re.findall(
+            r'href="/([a-z0-9][a-z0-9_-]*)" title="([^"]+)"', page_html):
+        if slug in seen:
+            continue
+        seen.add(slug)
+        results.append({"path": slug, "title": html_mod.unescape(title)})
+
+    total_m = re.search(r"([\d,]+) results", page_html)
+    total = int(total_m.group(1).replace(",", "")) if total_m else None
+    return {"results": results, "total": total}
+
+
+def bitmidi_download(slug):
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,200}", slug):
+        raise ValueError("bad song path")
+    page_html = http_get_text(f"{BITMIDI}/{slug}")
+    m = re.search(r'href="(/uploads/\d+\.mid)"', page_html)
+    if not m:
+        raise ValueError("no .mid file found on song page")
+    return http_get_bytes(BITMIDI + m.group(1))
+
+
+# --------------------------------------------------------------------------
+# HTTP server: static app + API
+# --------------------------------------------------------------------------
+
+def make_handler(dist_dir, public_dir, get_status, verbose=False):
+    class Handler(SimpleHTTPRequestHandler):
+        def log_message(self, format, *args):
+            if verbose:
+                log(f"[http] {self.address_string()} {format % args}")
+
+        def _send(self, code, body, ctype, extra=None):
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Access-Control-Allow-Origin", "*")
+            for k, v in (extra or {}).items():
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            path = self.path.split("?", 1)[0].split("#", 1)[0]
+
+            # --- API: search
+            if path == "/api/search":
+                try:
+                    qs = urllib.parse.parse_qs(
+                        urllib.parse.urlparse(self.path).query)
+                    q = (qs.get("q") or [""])[0].strip()
+                    page = int((qs.get("page") or ["0"])[0])
+                    if not q:
+                        return self._send(400, b'{"error":"q required"}',
+                                          "application/json")
+                    data = json.dumps(bitmidi_search(q, page)).encode()
+                    return self._send(200, data, "application/json")
+                except Exception as e:
+                    return self._send(502, json.dumps({"error": str(e)}).encode(),
+                                      "application/json")
+
+            # --- API: download
+            if path == "/api/download":
+                try:
+                    qs = urllib.parse.parse_qs(
+                        urllib.parse.urlparse(self.path).query)
+                    slug = (qs.get("path") or [""])[0].strip("/")
+                    data = bitmidi_download(slug)
+                    return self._send(200, data, "audio/midi",
+                                      {"Content-Disposition":
+                                       f'attachment; filename="{slug}.mid"'})
+                except Exception as e:
+                    return self._send(502, json.dumps({"error": str(e)}).encode(),
+                                      "application/json")
+
+            # --- API: bridge status
+            if path == "/api/status":
+                return self._send(200, json.dumps(get_status()).encode(),
+                                  "application/json")
+
+            # --- static: app under /drumtutor/, everything else redirects
+            if path in ("/", ""):
+                self.send_response(302)
+                self.send_header("Location", "/drumtutor/")
+                self.end_headers()
+                return
+
+            if path.startswith("/drumtutor"):
+                rel = path[len("/drumtutor"):].strip("/") or "index.html"
+                rel = rel.replace("..", "")
+                cand = os.path.join(dist_dir, rel)
+                if not os.path.isfile(cand):
+                    alt = os.path.join(public_dir, rel)
+                    if os.path.isfile(alt):
+                        cand = alt
+                if os.path.isfile(cand):
+                    ctype = self.guess_type(cand)
+                    if cand.endswith(".mid"):
+                        ctype = "audio/midi"
+                    with open(cand, "rb") as f:
+                        return self._send(200, f.read(),
+                                          ctype or "application/octet-stream")
+
+            self._send(404, b"not found", "text/plain")
+
+    return Handler
+
+
+# --------------------------------------------------------------------------
+# Main
+# --------------------------------------------------------------------------
+
+def main():
+    ap = argparse.ArgumentParser(description="DrumTutor MIDI bridge + server")
     ap.add_argument("--host", default="127.0.0.1")
-    ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--port", type=int, default=8765, help="WebSocket MIDI port")
     ap.add_argument("--fake", action="store_true", help="synthesize MIDI input")
+    ap.add_argument("--serve", action="store_true",
+                    help="also serve the built app + search API over HTTP")
+    ap.add_argument("--http-port", type=int, default=8787)
+    ap.add_argument("--open", action="store_true",
+                    help="open the app in a browser (with --serve)")
+    ap.add_argument("--verbose", action="store_true")
     args = ap.parse_args()
 
     import websockets
 
-    midiin = FakeInput() if args.fake else open_real_input()
+    midiin = None
+    if args.fake:
+        midiin = FakeInput()
+    else:
+        try:
+            midiin = open_real_input()
+        except Exception as e:
+            if args.serve:
+                log(f"WARNING: MIDI unavailable ({e}).")
+                log("  The app server still works; Chrome/Edge can use Web "
+                    "MIDI directly, but Firefox/Safari will have no MIDI.")
+            else:
+                raise SystemExit(f"FATAL: {e}")
+
     clients = set()
     last_ports_json = None
 
-    log(f"DrumTutor MIDI bridge on ws://{args.host}:{args.port} "
-        f"({'FAKE mode' if args.fake else midiin.get_current_api()})")
+    log(f"DrumTutor bridge on ws://{args.host}:{args.port} "
+        f"({'FAKE mode' if args.fake else (midiin.get_current_api() if midiin else 'no MIDI')})")
 
     async def handler(ws):
         clients.add(ws)
@@ -146,12 +337,15 @@ async def main():
     async def broadcaster():
         """Poll MIDI input and fan out to all clients."""
         nonlocal last_ports_json
+        if midiin is None:
+            return
         last_port_check = 0.0
         while True:
             now = time.monotonic()
             if now - last_port_check > 1.0:
                 last_port_check = now
-                pj = json.dumps({"type": "ports", "ports": port_list(midiin)})
+                pj = json.dumps(
+                    {"type": "ports", "ports": port_list(midiin)})
                 if pj != last_ports_json:
                     last_ports_json = pj
                     for c in list(clients):
@@ -179,13 +373,43 @@ async def main():
                             clients.discard(c)
             await asyncio.sleep(0)  # always yield so the loop stays responsive
 
-    async with websockets.serve(handler, args.host, args.port, max_size=4096):
-        asyncio.ensure_future(broadcaster())
-        await asyncio.Future()
+    if args.serve:
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        dist_dir = os.path.join(root, "dist")
+        public_dir = os.path.join(root, "public")
+        if not os.path.isfile(os.path.join(dist_dir, "index.html")):
+            raise SystemExit(
+                f"FATAL: {os.path.join(dist_dir, 'index.html')} not found.\n"
+                "Build the app first: npm install && npm run build\n"
+                "(or use a checkout that ships dist/ pre-built)")
+        status = {
+            "api": API,
+            "midi": midiin is not None,
+            "fake": bool(args.fake),
+        }
+        httpd = ThreadingHTTPServer(
+            (args.host, args.http_port),
+            make_handler(dist_dir, public_dir, lambda: status, args.verbose))
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        url = f"http://{args.host}:{args.http_port}/drumtutor/"
+        log(f"DrumTutor app on {url}")
+        if args.open:
+            try:
+                import webbrowser
+                threading.Timer(0.5, lambda: webbrowser.open(url)).start()
+            except Exception:
+                pass
+
+    async def run_ws():
+        async with websockets.serve(handler, args.host, args.port, max_size=4096):
+            asyncio.ensure_future(broadcaster())
+            await asyncio.Future()
+
+    try:
+        asyncio.run(run_ws())
+    except KeyboardInterrupt:
+        pass
 
 
 if __name__ == "__main__":
-    try:
-        asyncio.run(main())
-    except KeyboardInterrupt:
-        pass
+    main()

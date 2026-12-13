@@ -1,11 +1,26 @@
 # DrumTutor
 
-Interactive web-based drum tutor. Upload any MIDI file, listen to the drum part, then practice along with real-time hit detection and feedback. Connect a MIDI drum pad or use your keyboard.
+Interactive web-based drum tutor. Search 100k+ songs, listen to the drum
+part, then practice along with real-time hit detection and feedback.
+Connect a MIDI drum pad or use your keyboard.
 
-**[Try it live](https://backmeupplz.github.io/drumtutor/)**
+**[Try it live](https://backmeupplz.github.io/drumtutor/)** — or run the
+whole thing locally with zero setup (see Quick start below).
+
+## Quick start (no Node.js needed)
+
+1. Download or clone this repo
+2. **macOS: double-click `start.command`** (or run `./start.sh` on any system)
+3. Your browser opens `http://127.0.0.1:8787/drumtutor/` — plug in your USB
+   MIDI kit and go. Chrome/Edge use Web MIDI directly; **Firefox/Safari work
+   through the bundled bridge automatically.**
+
+Requires Python 3.10+ (the launcher installs two small packages on first run).
 
 ## Features
 
+- **Search & download** — built-in search across BitMidi's 100k+ free MIDI
+  files (with the local server); one click loads a song
 - **MIDI file upload** — drop in any `.mid` file and the app extracts the drum track automatically
 - **Listen mode** — play back the drum part with scrolling notation so you can hear and see what to play
 - **Practice mode** — play along at any tempo with real-time hit grading (correct / early / late / miss)
@@ -13,7 +28,9 @@ Interactive web-based drum tutor. Upload any MIDI file, listen to the drum part,
 - **MIDI input** — plug in any MIDI drum pad or electronic kit for real instrument practice
 - **Firefox & Safari support** — a local MIDI bridge (`bridge/bridge.py`) feeds the kit to
   browsers without the Web MIDI API over a localhost WebSocket
-- **Adjustable BPM** — slow down difficult parts and work your way up to full speed
+- **Adaptive BPM** — slow down difficult parts and work your way up to full speed
+- **Latency calibration** — per-machine hit-timing offset (CAL control) so grading is accurate
+- **Dynamics feedback** — compares your playing volume against the song (too loud / too soft)
 - **Metronome** — built-in click track with configurable time signatures
 - **Drum notation** — color-coded note lanes with General MIDI drum mapping
 - **Recent files** — quickly reload previously opened MIDI files from browser storage
@@ -43,8 +60,9 @@ MIDI devices directly. DrumTutor auto-detects this and connects to a tiny
 local bridge instead:
 
 ```bash
-pip install -r bridge/requirements.txt   # python 3.8–3.12 (rtmidi has wheels up to 3.12)
+pip install -r bridge/requirements.txt   # python 3.10–3.12 (rtmidi has wheels up to 3.12)
 python3 bridge/bridge.py                 # or: npm run bridge
+python3 bridge/bridge.py --serve         # + app server + BitMidi search API
 ```
 
 The bridge enumerates system MIDI inputs (CoreMIDI on macOS, ALSA on Linux,
