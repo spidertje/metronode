@@ -9,6 +9,7 @@ import { SongPicker } from "./components/song-picker";
 import { SegmentView } from "./components/segment-view";
 import { SongOverview } from "./components/song-overview";
 import { TransportBar, type BridgeInfo } from "./components/transport-bar";
+import { KitView, type KitHitEvent } from "./components/kit-view";
 import { PracticeHud } from "./components/practice-hud";
 import { CurriculumPanel } from "./components/curriculum-panel";
 import { probeBridge } from "./utils/bridge-status";
@@ -36,12 +37,33 @@ export function App() {
   const [playheadTime, setPlayheadTime] = useState<number | undefined>(undefined);
   const rafRef = useRef<number>(0);
   const playStartRef = useRef<number>(0);
+  const playheadRef = useRef<number | undefined>(undefined);
+  playheadRef.current = playheadTime;
+
+  // Beginner kit view (TD-1K layout with hit rings) — default on, persisted
+  const [kitView, setKitView] = useState<boolean>(
+    () => localStorage.getItem("metronode:kit") !== "0"
+  );
+  const kitViewRef = useRef(kitView);
+  kitViewRef.current = kitView;
+  const toggleKit = useCallback(() => {
+    setKitView((v) => {
+      localStorage.setItem("metronode:kit", v ? "0" : "1");
+      return !v;
+    });
+  }, []);
+  // hits are queued for KitView's live flashes; drained every frame
+  const hitQueueRef = useRef<KitHitEvent[]>([]);
 
   // MIDI note handler
   const handleNoteOn = useCallback(
     (note: number, velocity: number) => {
       audio.trigger(note, velocity);
       learningRef.current?.recordHit(note, velocity);
+      if (kitViewRef.current && playheadRef.current !== undefined) {
+        hitQueueRef.current.push({ note, song: playheadRef.current });
+        if (hitQueueRef.current.length > 64) hitQueueRef.current.shift();
+      }
     },
     [audio.trigger]
   );
@@ -363,6 +385,8 @@ export function App() {
         onToggleMetronome={learning.toggleMetronome}
         subdiv={learning.subdiv}
         onToggleSubdiv={learning.toggleSubdiv}
+        kitView={kitView}
+        onToggleKit={toggleKit}
         onSetTargetBpm={learning.setTargetBpm}
         onReset={learning.stop}
         kitVol={audio.mix.kit}
@@ -439,6 +463,7 @@ export function App() {
               <span>{formatTime(track.durationSeconds)}</span>
             </div>
 
+            {!kitView && (
             <div class="flex-1 flex flex-col gap-0 min-h-0">
               {listenRows.map((row, i) => (
                 <div key={i} class="flex-1 min-h-0">
@@ -454,6 +479,7 @@ export function App() {
                 </div>
               ))}
             </div>
+            )}
 
             {learning.listenPaused && (
               <div class="flex items-center justify-center gap-3 pt-1">
@@ -486,8 +512,31 @@ export function App() {
           </div>
         )}
 
+        {/* Beginner kit view — TD-1K layout, rings close on the beat */}
+        {kitView && track && learning.session.state !== "IDLE" && (
+          <div class="flex-1 p-2 min-h-0">
+            <KitView
+              notes={
+                learning.session.state === "LISTENING"
+                  ? track.notes
+                  : segment?.notes ?? []
+              }
+              getTime={() => playheadRef.current}
+              songSecPerRealSec={
+                learning.session.state === "LISTENING"
+                  ? 1
+                  : learning.currentBpm / track.bpm
+              }
+              live={learning.session.state === "PLAYING"}
+              hitQueueRef={hitQueueRef}
+              matchWindowSong={0.25 * (60 / track.bpm)}
+            />
+          </div>
+        )}
+
         {/* Segment Notation View (practice mode) */}
-        {segment &&
+        {!kitView &&
+          segment &&
           learning.session.state !== "IDLE" &&
           learning.session.state !== "LISTENING" &&
           track &&

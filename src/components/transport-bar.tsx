@@ -36,6 +36,8 @@ interface Props {
   onToggleMetronome: () => void;
   subdiv: "4" | "8";
   onToggleSubdiv: () => void;
+  kitView: boolean;
+  onToggleKit: () => void;
   onSetTargetBpm: (bpm: number) => void;
   onReset: () => void;
   // Mix
@@ -69,6 +71,8 @@ export function TransportBar({
   onToggleMetronome,
   subdiv,
   onToggleSubdiv,
+  kitView,
+  onToggleKit,
   onSetTargetBpm,
   onReset,
   kitVol,
@@ -272,6 +276,22 @@ export function TransportBar({
         }
       >
         8ths
+      </button>
+
+      <button
+        class={`px-2 py-0.5 rounded text-xs ${
+          kitView
+            ? "bg-[#3a2d1a] text-[#f59e0b]"
+            : "bg-[#2a2a2a] text-[#666]"
+        } hover:opacity-80`}
+        onClick={onToggleKit}
+        title={
+          kitView
+            ? "Beginner kit view ON — TD-1K layout with rings that close on the beat. Click to show notation instead."
+            : "Show the TD-1K kit layout with hit rings (beginner-friendly alternative to notation)"
+        }
+      >
+        Kit
       </button>
 
       {/* Mix: kit vs click level */}

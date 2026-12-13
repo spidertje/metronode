@@ -43,6 +43,11 @@ Practice mode — plays a segment and grades your hits live (timing + dynamics):
 
 ![Practice mode with live hit feedback](docs/screenshots/2-practice.png)
 
+Beginner kit view — rings close on the TD-1K pad where the next hit belongs
+(amber = hands, blue = feet); the **Kit** chip swaps back to notation:
+
+![Beginner kit view](docs/screenshots/3-kit.png)
+
 ## Features
 
 - **Search & download** *(new)* — built-in search across BitMidi's 100k+ free
@@ -55,6 +60,11 @@ Practice mode — plays a segment and grades your hits live (timing + dynamics):
   track automatically
 - **Listen mode** — play back the drum part with scrolling notation so you can
   hear and see what to play
+- **Beginner kit view** *(new)* — first-person TD-1K layout instead of
+  notation: approach rings close exactly on the beat over the pad to hit
+  (amber = hands, blue = feet), and your real hits flash green/red in
+  Practice mode. Default on; the **Kit** chip in the transport bar toggles
+  it off again for notation
 - **Practice mode** — play along at any tempo with real-time hit grading
   (correct / early / late / miss)
 - **Auto-learn curriculum** — progressive system that breaks songs into
