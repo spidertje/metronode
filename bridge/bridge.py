@@ -80,9 +80,23 @@ class FakeInput:
         self._i = 0
         self._next = time.monotonic()
         self._queue = []  # pending messages, delivered one per get_message()
+        self._open = None
 
     def get_ports(self):
         return list(self._ports)
+
+    # sync_open_port() drives these; without them --fake logs a spurious
+    # "could not open MIDI input port" on every connect request.
+    def open_port(self, port):
+        if not 0 <= port < len(self._ports):
+            raise IndexError(f"no fake port {port}")
+        self._open = port
+
+    def close_port(self):
+        self._open = None
+
+    def is_port_open(self):
+        return self._open is not None
 
     def get_current_api(self):
         return "fake"
