@@ -4,8 +4,7 @@ Interactive web-based drum tutor. Search 100k+ songs, listen to the drum
 part, then practice along with real-time hit detection and feedback.
 Connect a MIDI drum pad or use your keyboard.
 
-**[Try it live](https://backmeupplz.github.io/drumtutor/)** — or run the
-whole thing locally with zero setup (see Quick start below).
+Run it locally with zero setup — see Quick start below.
 
 ## Quick start (no Node.js needed)
 
