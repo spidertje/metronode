@@ -45,6 +45,11 @@ export function parseMidiFile(
     }))
     .filter((c) => c.noteCount >= 10);
 
+  // If the file has real percussion-channel tracks, bass/pads that merely sit
+  // in the same MIDI note range must not pose as drum-track choices.
+  const percCandidates = candidates.filter((c) => midi.tracks[c.index].channel === 9);
+  const drumCandidates = percCandidates.length ? percCandidates : candidates;
+
   // Find drum track: explicit choice, else channel 10 (index 9), else the
   // candidate with the most drum notes.
   let drumTrack: (typeof midi.tracks)[number] | undefined;
@@ -52,8 +57,8 @@ export function parseMidiFile(
     drumTrack = midi.tracks[opts.trackIndex];
   } else {
     drumTrack = midi.tracks.find((t) => t.channel === 9 && drumCounts[midi.tracks.indexOf(t)] > 0);
-    if (!drumTrack && candidates.length > 0) {
-      const best = [...candidates].sort((a, b) => b.noteCount - a.noteCount)[0];
+    if (!drumTrack && drumCandidates.length > 0) {
+      const best = [...drumCandidates].sort((a, b) => b.noteCount - a.noteCount)[0];
       drumTrack = midi.tracks[best.index];
     }
   }
@@ -98,6 +103,6 @@ export function parseMidiFile(
     // Present when the file has several plausible drum tracks so the UI can
     // offer "this file has N drum tracks — pick one".
     drumTracks:
-      opts?.trackIndex === undefined && candidates.length > 1 ? candidates : undefined,
+      opts?.trackIndex === undefined && drumCandidates.length > 1 ? drumCandidates : undefined,
   };
 }
