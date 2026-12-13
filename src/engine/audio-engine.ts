@@ -120,6 +120,10 @@ export class AudioEngine {
   private kit: Map<number, NoteGroup> = new Map();
   private voices: Voice[] = [];
   private masterGain: GainNode;
+  // Separate buses so the user can mix the kit against the metronome click
+  // (kit louder than click, or vice versa) without touching master level.
+  private kitGain: GainNode;
+  private clickGain: GainNode;
   private scheduledOscillators: OscillatorNode[] = [];
   loaded = false;
 
@@ -135,6 +139,24 @@ export class AudioEngine {
     this.masterGain = this.ctx.createGain();
     this.masterGain.gain.value = 0.35;
     this.masterGain.connect(this.ctx.destination);
+
+    this.kitGain = this.ctx.createGain();
+    this.kitGain.gain.value = 1.0;
+    this.kitGain.connect(this.masterGain);
+
+    this.clickGain = this.ctx.createGain();
+    this.clickGain.gain.value = 1.0;
+    this.clickGain.connect(this.masterGain);
+  }
+
+  /** Kit (sample) output level, 0..1.5 */
+  setKitVolume(v: number): void {
+    this.kitGain.gain.value = Math.max(0, Math.min(1.5, v));
+  }
+
+  /** Metronome click output level, 0..1.5 */
+  setClickVolume(v: number): void {
+    this.clickGain.gain.value = Math.max(0, Math.min(1.5, v));
   }
 
   async loadKit(basePath: string): Promise<void> {
@@ -190,7 +212,7 @@ export class AudioEngine {
     gainNode.gain.value = vol;
 
     source.connect(gainNode);
-    gainNode.connect(this.masterGain);
+    gainNode.connect(this.kitGain);
     source.start(startTime);
 
     const voice: Voice = {
@@ -244,7 +266,7 @@ export class AudioEngine {
       this.ctx.currentTime + 0.03
     );
     osc.connect(gain);
-    gain.connect(this.masterGain);
+    gain.connect(this.clickGain);
     osc.start();
     osc.stop(this.ctx.currentTime + 0.03);
   }
@@ -258,7 +280,7 @@ export class AudioEngine {
     gain.gain.setValueAtTime(accent ? 0.3 : 0.2, time);
     gain.gain.exponentialRampToValueAtTime(0.001, time + 0.03);
     osc.connect(gain);
-    gain.connect(this.masterGain);
+    gain.connect(this.clickGain);
     osc.start(time);
     osc.stop(time + 0.03);
 
@@ -298,7 +320,7 @@ export class AudioEngine {
     gainNode.gain.value = vol;
 
     source.connect(gainNode);
-    gainNode.connect(this.masterGain);
+    gainNode.connect(this.kitGain);
     source.start(time);
 
     return source;

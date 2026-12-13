@@ -27,6 +27,7 @@ import {
 import { BpmController } from "../learning/bpm-controller";
 import { AudioEngine } from "../engine/audio-engine";
 import { bpmToSecondsPerBeat } from "../utils/timing";
+import { logPractice } from "../stats/practice-log";
 import {
   getCombinedSegment,
   saveCurriculumProgress,
@@ -39,6 +40,18 @@ const LATE_EARLY_WINDOW = 0.25;
 
 /** Chain fail threshold before re-learning constituent segments */
 const CHAIN_RELEARN_THRESHOLD = 10;
+
+/** Schedule a beat's click(s), honoring the subdivision ("4" | "8") setting */
+function scheduleBeatClicks(
+  engine: AudioEngine,
+  time: number,
+  accent: boolean,
+  beatDur: number,
+  subdiv: "4" | "8"
+): void {
+  engine.scheduleClick(time, accent);
+  if (subdiv === "8") engine.scheduleClick(time + beatDur / 2, false);
+}
 
 export function useLearningSession(engine: AudioEngine | null) {
   const [session, setSession] = useState<LearningSession>(createSession);
@@ -61,6 +74,23 @@ export function useLearningSession(engine: AudioEngine | null) {
   const metronomeOnRef = useRef(true);
   metronomeOnRef.current = metronomeOn;
 
+  // Metronome subdivision: click on quarter notes ("4") or include the
+  // off-beat eighth ("8") — helps with 8th-note grooves.
+  const [subdiv, setSubdiv] = useState<"4" | "8">(() =>
+    localStorage.getItem("metronode:subdiv") === "8" ? "8" : "4"
+  );
+  const subdivRef = useRef(subdiv);
+  subdivRef.current = subdiv;
+  const toggleSubdiv = useCallback(() => {
+    setSubdiv((v) => {
+      const next = v === "4" ? "8" : "4";
+      localStorage.setItem("metronode:subdiv", next);
+      return next;
+    });
+    // Takes effect on the next pass — rescheduling live click loops
+    // mid-segment isn't worth the complexity.
+  }, []);
+
   // Hit timing calibration (ms) — compensates for consistent input latency
   // and monitoring-offset bias when grading hits.
   const [calMs, setCalMs] = useState(() => {
@@ -76,6 +106,80 @@ export function useLearningSession(engine: AudioEngine | null) {
       return next;
     });
   }, []);
+
+  // ---- Auto latency calibration --------------------------------------
+  // Plays 16 clicks; the user hits along; the median hit-vs-click offset
+  // becomes CAL. Works in any idle-ish state (needs audio + MIDI).
+  const [calibrating, setCalibrating] = useState(false);
+  const [calReport, setCalReport] = useState<string | null>(null);
+  const calRunRef = useRef<{
+    clicks: number[];
+    hits: number[];
+    beatDur: number;
+    timer: number;
+  } | null>(null);
+
+  const finishCalibration = useCallback(() => {
+    const run = calRunRef.current;
+    calRunRef.current = null;
+    setCalibrating(false);
+    if (!run) return;
+    // Pair each click with its closest hit within ±0.4 beats
+    const tol = 0.4 * run.beatDur;
+    const offs: number[] = [];
+    for (const c of run.clicks) {
+      let best: number | null = null;
+      for (const h of run.hits) {
+        const d = h - c;
+        if (Math.abs(d) <= tol && (best === null || Math.abs(d) < Math.abs(best))) {
+          best = d;
+        }
+      }
+      if (best !== null) offs.push(best);
+    }
+    if (offs.length < 8) {
+      setCalReport(
+        `Only ${offs.length}/16 clicks matched — play one hit with each click and try again.`
+      );
+      return;
+    }
+    offs.sort((a, b) => a - b);
+    const median = offs[Math.floor(offs.length / 2)];
+    const ms = Math.max(-200, Math.min(200, Math.round(-median * 1000)));
+    setCalMs(ms);
+    localStorage.setItem("metronode:calMs", String(ms));
+    setCalReport(
+      `Measured ${median >= 0 ? "+" : ""}${Math.round(median * 1000)} ms average offset ` +
+        `(${offs.length}/16 matched) → CAL set to ${ms > 0 ? "+" : ""}${ms} ms.`
+    );
+  }, []);
+
+  const startCalibration = useCallback(() => {
+    if (!engine || calRunRef.current) return;
+    const st = sessionRef.current.state;
+    if (st === "PLAYING" || st === "PREP_COUNT" || st === "LISTENING") {
+      setCalReport("Stop the current playback first, then run auto-cal.");
+      return;
+    }
+    setCalReport(null);
+    const bpm = sessionRef.current.bpmController?.targetBpm || 100;
+    const beatDur = bpmToSecondsPerBeat(bpm);
+    const n = 16;
+    const start = engine.ctx.currentTime + 1.2;
+    const clicks: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const t = start + i * beatDur;
+      clicks.push(t);
+      engine.scheduleClick(t, i % 4 === 0);
+    }
+    calRunRef.current = { clicks, hits: [], beatDur, timer: 0 };
+    setCalibrating(true);
+    setCalReport(`Hit your snare with each of the ${n} clicks…`);
+    calRunRef.current.timer = window.setTimeout(
+      () => finishCalibration(),
+      (n * beatDur + 0.8) * 1000
+    );
+  }, [engine, finishCalibration]);
 
   const toggleMetronome = useCallback(() => {
     const newValue = !metronomeOnRef.current;
@@ -105,7 +209,7 @@ export function useLearningSession(engine: AudioEngine | null) {
           if (songTime > s.track.durationSeconds) break;
           const audioOffset = (songTime - songPos) * ratio;
           if (audioOffset < 0) continue;
-          engine.scheduleClick(now + audioOffset, i % timeSig[0] === 0);
+          scheduleBeatClicks(engine, now + audioOffset, i % timeSig[0] === 0, origBeatDur * ratio, subdivRef.current);
         }
       } else if (s.state === "PLAYING" && s.bpmController && s.track) {
         const seg = s.activeSegment ?? s.segments[s.currentSegmentIndex];
@@ -119,7 +223,7 @@ export function useLearningSession(engine: AudioEngine | null) {
         const firstBeat = Math.ceil(elapsed / beatDur);
         const numBeats = Math.ceil(segDuration / beatDur);
         for (let i = firstBeat; i < numBeats; i++) {
-          engine.scheduleClick(now + (i * beatDur - elapsed), i % timeSig[0] === 0);
+          scheduleBeatClicks(engine, now + (i * beatDur - elapsed), i % timeSig[0] === 0, beatDur, subdivRef.current);
         }
       }
     }
@@ -208,7 +312,7 @@ export function useLearningSession(engine: AudioEngine | null) {
         if (songTime > track.durationSeconds) break;
         const audioOffset = (songTime - fromTime) * bpmRatio;
         if (audioOffset < 0) continue;
-        engine.scheduleClick(now + audioOffset, i % timeSig[0] === 0);
+        scheduleBeatClicks(engine, now + audioOffset, i % timeSig[0] === 0, origBeatDur * bpmRatio, subdivRef.current);
       }
     }
 
@@ -374,7 +478,7 @@ export function useLearningSession(engine: AudioEngine | null) {
       const timeSig = track.timeSignature;
       const numBeats = Math.ceil(segDuration / beatDur);
       for (let i = 0; i < numBeats; i++) {
-        engine.scheduleClick(now + i * beatDur, i % timeSig[0] === 0);
+        scheduleBeatClicks(engine, now + i * beatDur, i % timeSig[0] === 0, beatDur, subdivRef.current);
       }
     }
 
@@ -437,9 +541,12 @@ export function useLearningSession(engine: AudioEngine | null) {
             const timeSig = s.track?.timeSignature ?? [4, 4];
             const numBeats = Math.ceil(segDuration / beatDur);
             for (let i = 0; i < numBeats; i++) {
-              engine.scheduleClick(
+              scheduleBeatClicks(
+                engine,
                 engine.ctx.currentTime + i * beatDur,
-                i % timeSig[0] === 0
+                i % timeSig[0] === 0,
+                beatDur,
+                subdivRef.current
               );
             }
           }
@@ -459,6 +566,14 @@ export function useLearningSession(engine: AudioEngine | null) {
   const recordHit = useCallback(
     (note: number, velocity: number) => {
       if (!engine) return;
+
+      // Auto-calibration window: capture taps, skip normal grading
+      const calRun = calRunRef.current;
+      if (calRun) {
+        calRun.hits.push(engine.ctx.currentTime);
+        return;
+      }
+
       const s = sessionRef.current;
       if (s.state !== "PLAYING") return;
 
@@ -554,6 +669,26 @@ export function useLearningSession(engine: AudioEngine | null) {
   const goNext = useCallback(() => {
     setSession((s) => nextSegment(s));
   }, []);
+
+  // ---- Practice stats log --------------------------------------------
+  // One row per graded attempt; powers the progress strip in the picker.
+  // Keyed purely on lastResult identity: every producer of lastResult is
+  // a graded evaluation, and the follow-up state varies (SEGMENT_PREVIEW
+  // on pass-below-target, NEXT_SEGMENT, EXAM_*...), so no state check.
+  const loggedResultRef = useRef<SegmentResult | null>(null);
+  useEffect(() => {
+    const s = sessionRef.current;
+    const lr = s.lastResult;
+    if (!lr || lr === loggedResultRef.current) return;
+    loggedResultRef.current = lr;
+    logPractice({
+      t: Date.now(),
+      track: s.track?.name ?? "unknown",
+      bpm: s.bpmController?.currentBpm ?? 0,
+      accuracy: lr.accuracy,
+      passed: lr.accuracy >= 0.8,
+    }).catch(() => {});
+  }, [session.state, session.lastResult]);
 
   /** Jump to specific segment */
   const goToSegment = useCallback((index: number) => {
@@ -1058,8 +1193,13 @@ export function useLearningSession(engine: AudioEngine | null) {
     segmentListening,
     metronomeOn,
     toggleMetronome,
+    subdiv,
+    toggleSubdiv,
     calMs,
     adjustCalMs,
+    calibrating,
+    calReport,
+    startCalibration,
     load,
     start,
     listen,

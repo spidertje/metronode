@@ -40,7 +40,11 @@ Practice mode — plays a segment and grades your hits live (timing + dynamics):
 ## Features
 
 - **Search & download** *(new)* — built-in search across BitMidi's 100k+ free
-  MIDI files (with the local server); one click loads a song
+  MIDI files (with the local server); paginate, sort, and it remembers your
+  last query
+- **Starter grooves** *(new)* — the bundled server also serves three
+  hand-made practice MIDIs (rock beat, paradiddle, shuffle blues) that work
+  even when BitMidi is down
 - **MIDI file upload** — drop in any `.mid` file and the app extracts the drum
   track automatically
 - **Listen mode** — play back the drum part with scrolling notation so you can
@@ -52,15 +56,24 @@ Practice mode — plays a segment and grades your hits live (timing + dynamics):
 - **MIDI input** — plug in any MIDI drum pad or electronic kit
 - **Firefox & Safari support** *(new)* — a local MIDI bridge (`bridge/bridge.py`)
   feeds your kit to browsers without the Web MIDI API over a localhost
-  WebSocket
+  WebSocket; the transport bar now shows a live bridge/kit status chip and
+  lets you pick which MIDI input the bridge listens to
 - **Adaptive BPM** — slow down difficult parts and work your way up to full speed
 - **Latency calibration** *(new)* — per-machine hit-timing offset (CAL control)
-  so grading is accurate
+  so grading is accurate; **Auto-calibrate** *(new)* plays 16 clicks and measures
+  your pads for you
+- **Practice stats** *(new)* — attempts, average accuracy, and a streak sparkline
+  accumulate in the browser across sessions
+- **Kit / click mixer** *(new)* — separate volume sliders for drum samples and
+  the metronome
 - **Dynamics feedback** *(new)* — compares your playing volume against the song
   (too loud / too soft)
 - **Electronic-kit mapping** *(new)* — Roland TD-style rim/edge zones map to
   their head counterparts so every pad counts
-- **Metronome** — built-in click track with configurable time signatures
+- **Drum-track picker** *(new)* — MIDI files with several drum tracks ask which
+  one you want instead of silently guessing
+- **Metronome** — built-in click track with configurable time signatures and
+  an 8th-note subdivision toggle
 - **Drum notation** — color-coded note lanes with General MIDI drum mapping
 - **Recent files** — quickly reload previously opened MIDI files from browser
   storage
@@ -84,6 +97,11 @@ npm run dev
 ```
 
 Open `http://localhost:5173/metronode/` in your browser.
+
+The bundled starter songs in `public/songs/` are generated with
+`uv run --with midiutil python3 scripts/make_starters.py` — note that
+midiutil's `addNote` time/duration arguments are in **quarter-note beats**,
+not ticks.
 
 ## Firefox / Safari (MIDI bridge)
 

@@ -23,21 +23,42 @@ function fixHiHatMapping(notes: MidiNote[]): MidiNote[] {
   return notes;
 }
 
-/** Parse a MIDI file from an ArrayBuffer */
-export function parseMidiFile(buffer: ArrayBuffer): DrumTrack {
+/** Parse a MIDI file from an ArrayBuffer.
+ * opts.trackIndex selects a specific source track (for files that carry
+ * several drum tracks — the picker then offers a choice). */
+export function parseMidiFile(
+  buffer: ArrayBuffer,
+  opts?: { trackIndex?: number }
+): DrumTrack {
   const midi = new Midi(buffer);
 
-  // Find drum track: channel 10 (index 9) or track with notes in drum range
-  let drumTrack = midi.tracks.find((t) => t.channel === 9);
+  // Candidate drum tracks: any track with a meaningful number of notes in
+  // the GM drum range. Files often have several (or none).
+  const drumCounts = midi.tracks.map(
+    (t) => t.notes.filter((n) => n.midi >= 35 && n.midi <= 81).length
+  );
+  const candidates = midi.tracks
+    .map((t, i) => ({
+      index: i,
+      name: t.name || (t.channel === 9 ? `Drums (ch ${t.channel + 1})` : `Track ${i + 1}`),
+      noteCount: drumCounts[i],
+    }))
+    .filter((c) => c.noteCount >= 10);
 
-  if (!drumTrack) {
-    // Fallback: find track with most notes in GM drum range (35-81)
-    drumTrack = midi.tracks
-      .filter((t) => t.notes.some((n) => n.midi >= 35 && n.midi <= 81))
-      .sort((a, b) => b.notes.length - a.notes.length)[0];
+  // Find drum track: explicit choice, else channel 10 (index 9), else the
+  // candidate with the most drum notes.
+  let drumTrack: (typeof midi.tracks)[number] | undefined;
+  if (opts?.trackIndex !== undefined && midi.tracks[opts.trackIndex]) {
+    drumTrack = midi.tracks[opts.trackIndex];
+  } else {
+    drumTrack = midi.tracks.find((t) => t.channel === 9 && drumCounts[midi.tracks.indexOf(t)] > 0);
+    if (!drumTrack && candidates.length > 0) {
+      const best = [...candidates].sort((a, b) => b.noteCount - a.noteCount)[0];
+      drumTrack = midi.tracks[best.index];
+    }
   }
 
-  if (!drumTrack) {
+  if (!drumTrack || drumTrack.notes.filter((n) => n.midi >= 21 && n.midi <= 81).length === 0) {
     throw new Error("No drum track found in MIDI file");
   }
 
@@ -74,5 +95,9 @@ export function parseMidiFile(buffer: ArrayBuffer): DrumTrack {
     ppq: midi.header.ppq,
     durationSeconds,
     notes,
+    // Present when the file has several plausible drum tracks so the UI can
+    // offer "this file has N drum tracks — pick one".
+    drumTracks:
+      opts?.trackIndex === undefined && candidates.length > 1 ? candidates : undefined,
   };
 }

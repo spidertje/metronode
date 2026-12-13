@@ -1,25 +1,34 @@
 /**
- * IndexedDB storage for recent MIDI files.
- * Stores raw ArrayBuffer + filename, capped at 20 entries.
+ * IndexedDB storage for recent MIDI files and the practice log.
+ * Stores raw ArrayBuffer + filename (+ song meta for the picker), capped
+ * at 20 recents. Practice attempts are appended to "practice-log".
  */
 
 const DB_NAME = "metronode";
 const STORE_NAME = "recent-midis";
+const LOG_STORE = "practice-log";
 const MAX_ENTRIES = 20;
 
 interface RecentMidiEntry {
   filename: string;
   buffer: ArrayBuffer;
   timestamp: number;
+  meta?: { bpm?: number; durationSeconds?: number };
 }
 
-function openDB(): Promise<IDBDatabase> {
+export function openDB(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 1);
+    const req = indexedDB.open(DB_NAME, 2);
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains(STORE_NAME)) {
         db.createObjectStore(STORE_NAME, { keyPath: "filename" });
+      }
+      if (!db.objectStoreNames.contains(LOG_STORE)) {
+        db.createObjectStore(LOG_STORE, {
+          keyPath: "id",
+          autoIncrement: true,
+        });
       }
     };
     req.onsuccess = () => resolve(req.result);
@@ -29,13 +38,14 @@ function openDB(): Promise<IDBDatabase> {
 
 export async function saveRecentMidi(
   filename: string,
-  buffer: ArrayBuffer
+  buffer: ArrayBuffer,
+  meta?: { bpm?: number; durationSeconds?: number }
 ): Promise<void> {
   const db = await openDB();
   const tx = db.transaction(STORE_NAME, "readwrite");
   const store = tx.objectStore(STORE_NAME);
 
-  const entry: RecentMidiEntry = { filename, buffer, timestamp: Date.now() };
+  const entry: RecentMidiEntry = { filename, buffer, timestamp: Date.now(), meta };
   store.put(entry);
 
   // Evict oldest entries beyond MAX_ENTRIES
@@ -60,7 +70,7 @@ export async function saveRecentMidi(
 }
 
 export async function getRecentMidis(): Promise<
-  { filename: string; timestamp: number }[]
+  { filename: string; timestamp: number; meta?: { bpm?: number; durationSeconds?: number } }[]
 > {
   const db = await openDB();
   const tx = db.transaction(STORE_NAME, "readonly");
@@ -75,7 +85,7 @@ export async function getRecentMidis(): Promise<
 
   return all
     .sort((a, b) => b.timestamp - a.timestamp)
-    .map(({ filename, timestamp }) => ({ filename, timestamp }));
+    .map(({ filename, timestamp, meta }) => ({ filename, timestamp, meta }));
 }
 
 export async function loadRecentMidi(

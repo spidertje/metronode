@@ -2,6 +2,12 @@ import { useState, useRef, useCallback } from "preact/hooks";
 import type { LearningState } from "../engine/types";
 import type { MidiDevice } from "../engine/midi-input";
 import type { MidiSourceMode } from "../hooks/use-midi-input";
+import { webMidiAvailable } from "../engine/midi-bridge";
+
+export interface BridgeInfo {
+  online: boolean;
+  ports: number;
+}
 
 interface Props {
   currentBpm: number;
@@ -16,16 +22,27 @@ interface Props {
   midiDevices: MidiDevice[];
   midiError: string | null;
   midiMode?: MidiSourceMode | null;
+  bridge: BridgeInfo | null;
   onMidiInit: () => void;
   onMidiConnect: (id: string) => void;
   onMidiDisconnect: () => void;
   // Calibration
   calMs: number;
   onAdjustCal: (delta: number) => void;
+  calibrating: boolean;
+  calReport: string | null;
+  onCalibrate: () => void;
   // Controls
   onToggleMetronome: () => void;
+  subdiv: "4" | "8";
+  onToggleSubdiv: () => void;
   onSetTargetBpm: (bpm: number) => void;
   onReset: () => void;
+  // Mix
+  kitVol: number;
+  clickVol: number;
+  onSetKitVol: (v: number) => void;
+  onSetClickVol: (v: number) => void;
 }
 
 export function TransportBar({
@@ -40,19 +57,30 @@ export function TransportBar({
   midiDevices,
   midiError,
   midiMode,
+  bridge,
   onMidiInit,
   onMidiConnect,
   onMidiDisconnect,
   calMs,
   onAdjustCal,
+  calibrating,
+  calReport,
+  onCalibrate,
   onToggleMetronome,
+  subdiv,
+  onToggleSubdiv,
   onSetTargetBpm,
   onReset,
+  kitVol,
+  clickVol,
+  onSetKitVol,
+  onSetClickVol,
 }: Props) {
   const showReset = state !== "IDLE" && state !== "SONG_LOADED";
   const [editingBpm, setEditingBpm] = useState(false);
   const [midiOpen, setMidiOpen] = useState(false);
   const [calOpen, setCalOpen] = useState(false);
+  const [mixOpen, setMixOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const commitBpm = useCallback(() => {
@@ -81,6 +109,14 @@ export function TransportBar({
     setMidiOpen((v) => !v);
   }, [midiConnected, midiDevices.length, onMidiInit, onMidiDisconnect]);
 
+  // Firefox/Safari without the bridge running — the single most common
+  // "no sound / no hits" cause, so say it out loud.
+  const needsBridgeDown =
+    !midiConnected &&
+    !webMidiAvailable() &&
+    bridge !== null &&
+    !bridge.online;
+
   return (
     <div class="flex items-center gap-3 px-4 py-2 bg-[#141414] border-b border-[#2a2a2a] text-sm">
       <span class="text-[#f59e0b] font-bold">metronode</span>
@@ -91,15 +127,35 @@ export function TransportBar({
           class={`flex items-center gap-1.5 px-2 py-0.5 rounded text-xs ${
             midiConnected
               ? "bg-[#1a2e1a] text-[#22c55e] hover:bg-[#1a3a1a]"
-              : midiError
-                ? "bg-[#2e1a1a] text-[#ef4444] hover:bg-[#3a1a1a]"
-                : "bg-[#2a2a2a] text-[#888] hover:bg-[#333]"
+              : needsBridgeDown
+                ? "bg-[#2e2415] text-[#f59e0b] hover:bg-[#3a2d1a]"
+                : midiError
+                  ? "bg-[#2e1a1a] text-[#ef4444] hover:bg-[#3a1a1a]"
+                  : "bg-[#2a2a2a] text-[#888] hover:bg-[#333]"
           }`}
           onClick={handleMidiClick}
-          title={midiConnected ? `${midiDeviceName} — click to disconnect` : "Connect MIDI device"}
+          title={
+            midiConnected
+              ? `${midiDeviceName} — click to disconnect`
+              : needsBridgeDown
+                ? "MIDI bridge not running — double-click start.command (Firefox/Safari need it)"
+                : "Connect MIDI device"
+          }
         >
-          <span class={`w-1.5 h-1.5 rounded-full ${midiConnected ? "bg-[#22c55e]" : "bg-[#555]"}`} />
-          {midiConnected ? midiDeviceName.split(" ").slice(0, 2).join(" ") : "MIDI"}
+          <span
+            class={`w-1.5 h-1.5 rounded-full ${
+              midiConnected
+                ? "bg-[#22c55e]"
+                : needsBridgeDown
+                  ? "bg-[#f59e0b]"
+                  : "bg-[#555]"
+            }`}
+          />
+          {midiConnected
+            ? midiDeviceName.split(" ").slice(0, 2).join(" ")
+            : needsBridgeDown
+              ? "start the bridge"
+              : "MIDI"}
         </button>
 
         {midiOpen && !midiConnected && (
@@ -130,8 +186,24 @@ export function TransportBar({
             )}
             {midiMode === "bridge" && (
               <div class="px-3 py-2 text-[10px] text-[#666] border-t border-[#333]">
-                via local MIDI bridge (ws://127.0.0.1:8765) — start with{" "}
-                <code>python3 bridge/bridge.py</code>
+                {bridge?.online ? (
+                  <>
+                    <span class="text-[#22c55e]">bridge running</span> —{" "}
+                    {bridge.ports} MIDI input{bridge.ports === 1 ? "" : "s"} found.
+                    Pick your kit above.
+                  </>
+                ) : (
+                  <>
+                    Bridge not running — double-click <code>start.command</code>{" "}
+                    (or <code>python3 bridge/bridge.py --serve</code>)
+                  </>
+                )}
+              </div>
+            )}
+            {bridge?.online && midiDevices.length > 1 && (
+              <div class="px-3 py-1 text-[10px] text-[#666]">
+                More than one input listed? Pick the one named after your
+                drum kit — the bridge switches to it.
               </div>
             )}
           </div>
@@ -181,10 +253,73 @@ export function TransportBar({
             : "bg-[#2a2a2a] text-[#555]"
         } hover:opacity-80`}
         onClick={onToggleMetronome}
-        title={metronomeEnabled ? "Click track ON" : "Click track OFF"}
+        title="Metronome click track — ON plays a steady click, OFF silences it"
       >
         Click
       </button>
+
+      <button
+        class={`px-2 py-0.5 rounded text-xs ${
+          subdiv === "8"
+            ? "bg-[#3a2d1a] text-[#f59e0b]"
+            : "bg-[#2a2a2a] text-[#666]"
+        } hover:opacity-80`}
+        onClick={onToggleSubdiv}
+        title={
+          subdiv === "8"
+            ? "Click on the off-beat eighths too — click to go back to quarters"
+            : "Also click the off-beat eighths (helps with 8th-note grooves)"
+        }
+      >
+        8ths
+      </button>
+
+      {/* Mix: kit vs click level */}
+      <div class="relative">
+        <button
+          class={`px-2 py-0.5 rounded text-xs ${
+            kitVol !== 1 || clickVol !== 1
+              ? "bg-[#1a2e1a] text-[#22c55e] hover:bg-[#1a3a1a]"
+              : "bg-[#2a2a2a] text-[#888] hover:bg-[#333]"
+          }`}
+          onClick={() => setMixOpen((v) => !v)}
+          title="Volume mix — kit samples vs metronome click"
+        >
+          VOL
+        </button>
+        {mixOpen && (
+          <div class="absolute top-full right-0 mt-1 bg-[#1a1a1a] border border-[#333] rounded shadow-lg z-20 w-[210px] px-3 py-2 text-xs text-[#888]">
+            <label class="block mb-2">
+              Kit
+              <input
+                type="range"
+                min="0"
+                max="1.5"
+                step="0.05"
+                value={kitVol}
+                class="w-full accent-[#22c55e]"
+                onInput={(e) =>
+                  onSetKitVol(parseFloat((e.target as HTMLInputElement).value))
+                }
+              />
+            </label>
+            <label class="block">
+              Click
+              <input
+                type="range"
+                min="0"
+                max="1.5"
+                step="0.05"
+                value={clickVol}
+                class="w-full accent-[#f59e0b]"
+                onInput={(e) =>
+                  onSetClickVol(parseFloat((e.target as HTMLInputElement).value))
+                }
+              />
+            </label>
+          </div>
+        )}
+      </div>
 
       {/* Hit timing calibration */}
       <div class="relative">
@@ -200,13 +335,13 @@ export function TransportBar({
           CAL {calMs > 0 ? "+" : ""}{calMs}ms
         </button>
         {calOpen && (
-          <div class="absolute top-full right-0 mt-1 bg-[#1a1a1a] border border-[#333] rounded shadow-lg z-20 w-[230px] px-3 py-2 text-xs text-[#888]">
+          <div class="absolute top-full right-0 mt-1 bg-[#1a1a1a] border border-[#333] rounded shadow-lg z-20 w-[250px] px-3 py-2 text-xs text-[#888]">
             <p class="mb-2">
               Shifts when your hits are graded. If hits consistently read
               <span class="text-[#ef4444]"> late</span>, try negative values;
               <span class="text-[#eab308]"> early</span>, positive. Start ±10–30 ms.
             </p>
-            <div class="flex gap-1">
+            <div class="flex gap-1 mb-2">
               <button
                 class="px-2 py-1 bg-[#2a2a2a] text-[#e0e0e0] rounded hover:bg-[#333]"
                 onClick={() => onAdjustCal(-5)}
@@ -228,6 +363,27 @@ export function TransportBar({
                 </button>
               )}
             </div>
+            <button
+              class={`w-full px-2 py-1.5 rounded font-bold text-xs ${
+                calibrating
+                  ? "bg-[#3a2d1a] text-[#f59e0b]"
+                  : "bg-[#22c55e] text-[#0a0a0a] hover:bg-[#16a34a]"
+              }`}
+              onClick={onCalibrate}
+              disabled={calibrating}
+              title="Plays 16 clicks — hit your snare along with them and the offset is measured automatically"
+            >
+              {calibrating ? "Calibrating…" : "Auto-calibrate"}
+            </button>
+            <p class="mt-1 text-[10px]">
+              Needs a connected MIDI kit. Plays 16 clicks — hit along, we set
+              CAL from the result.
+            </p>
+            {calReport && (
+              <p class={`mt-1 text-[10px] ${calibrating ? "text-[#f59e0b]" : "text-[#22c55e]"}`}>
+                {calReport}
+              </p>
+            )}
           </div>
         )}
       </div>

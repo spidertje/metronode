@@ -16,6 +16,8 @@ export interface DrumTrack {
   ppq: number; // pulses per quarter note
   durationSeconds: number;
   notes: MidiNote[];
+  /** Alternate drum tracks found in the same file (multi-drum-track MIDIs) */
+  drumTracks?: { index: number; name: string; noteCount: number }[];
 }
 
 /** A segment of the song for learning */
